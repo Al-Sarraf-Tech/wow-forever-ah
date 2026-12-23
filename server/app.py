@@ -10,10 +10,12 @@ Wiring (v1.1):
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import re
+import secrets
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -89,6 +91,20 @@ STATIC_DIR = HERE / "static"
 store = _storage.open_storage()
 authenticator = _auth.get_authenticator()
 limiter = _auth.get_rate_limiter()
+_NAME_RE = re.compile(r"^[A-Za-z0-9_\-:.]{1,64}$")
+
+
+def _load_enrolled() -> None:
+    try:
+        rows = store.enrolled_keys()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("enrolled keys not loaded: %s", exc)
+        return
+    for row in rows:
+        authenticator.registry.enrolled[row["token_hash"]] = row["label"]
+
+
+_load_enrolled()
 
 
 def _feed_status() -> dict:
@@ -166,6 +182,27 @@ def health():
         "sources": sorted(SOURCES),
         **_feed_status(),
     }
+
+
+# ---------------------------------------------------------------- enroll
+@app.post("/api/v1/enroll")
+async def enroll(request: Request):
+    """Issue a per-install upload key. The installer calls this so a player never types one."""
+    limiter.check(limiter.identity(_ip(request)), "enroll")
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    name = str(payload.get("name") or "scanner").strip()[:64]
+    if not _NAME_RE.match(name):
+        name = "scanner"
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    await asyncio.to_thread(store.add_enrolled_key, digest, name)
+    authenticator.registry.enrolled[digest] = name
+    return {"ok": True, "token": token, "contributor": name}
 
 
 # ---------------------------------------------------------------- ingest

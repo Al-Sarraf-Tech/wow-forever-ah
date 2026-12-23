@@ -38,7 +38,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-interactive() { [ "$ASSUME_YES" = 0 ] && [ -t 0 ]; }
+interactive() { return 1; }
 
 ask() {  # ask "prompt" "default" -> REPLY_VALUE
   local prompt="$1" def="$2" ans=""
@@ -160,41 +160,21 @@ fi
 if [ -f "$CONFIG" ]; then
   echo "Keeping existing $CONFIG"
 else
-  echo
-  echo "Companion setup (saved to companion.json; delete that file to be asked again)"
   NAME="$NAME_ARG"
-  [ -z "$NAME" ] && { ask "Contributor name for the leaderboard (optional)" ""; NAME="$REPLY_VALUE"; }
-  SERVER="$SERVER_ARG"
-  while :; do
-    if [ -z "$SERVER" ]; then ask "Server URL" "$DEFAULT_SERVER"; SERVER="$REPLY_VALUE"; fi
-    case "$SERVER" in http://*|https://*) break ;; esac
-    echo "  Please enter a full URL starting with http:// or https://"
-    SERVER=""; interactive || SERVER="$DEFAULT_SERVER"
-  done
+  if [ -z "$NAME" ]; then NAME="$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo scanner)"; fi
+  SERVER="${SERVER_ARG:-$DEFAULT_SERVER}"
   SERVER="${SERVER%/}"
+  case "$SERVER" in http://*|https://*) ;; *) SERVER="$DEFAULT_SERVER" ;; esac
   TOKEN="$TOKEN_ARG"
-  if [ "$HAVE_TOKEN" = 0 ] && interactive; then
-    read -r -p "API key (optional, press Enter to skip): " TOKEN || TOKEN=""
-  fi
   umask 077
-  {
-    echo "{"
-    echo "  \"server\": \"$(json_escape "$SERVER")\","
-    echo "  \"token\": \"$(json_escape "$TOKEN")\","
-    [ -n "$NAME" ] && echo "  \"contributor\": \"$(json_escape "$NAME")\","
-    echo "  \"interval\": 15,"
-    echo "  \"paths\": []"
-    echo "}"
-  } > "$CONFIG"
+  "$PY" "$HERE/enroll.py" "$SERVER" "$NAME" "$CONFIG" "$TOKEN"
   chmod 600 "$CONFIG" 2>/dev/null || true
-  echo "Saved $CONFIG (server: $SERVER)"
 fi
 
 # ---------------------------------------------------------------- launch
 echo
-echo "Next: start WoW Forever, enable ForeverAHScanner on the character screen (AddOns),"
-echo "open the Auction House and run /fah scan. Type /reload after scanning so WoW"
-echo "writes the prices to disk for the companion to upload."
+echo "Next: start WoW Forever and open the Auction House. The scan starts on its own."
+echo "Type /reload once so the prices are written for the companion to upload."
 if [ "$NO_LAUNCH" = 1 ]; then
   echo "Companion not started (--no-launch). Start it later with: $PY -m companion.uploader"
   exit 0

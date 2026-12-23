@@ -138,21 +138,19 @@ if not exist "%CONFIG%" goto config_new
 echo Keeping existing companion.json
 goto launch
 :config_new
-echo.
-echo Companion setup ^(saved to companion.json; delete that file to be asked again^)
 set "NAME=%NAME_ARG%"
-if not defined NAME if "%ASSUME_YES%"=="0" set /p "NAME=Contributor name for the leaderboard (optional): "
+if not defined NAME set "NAME=%COMPUTERNAME%"
+if not defined NAME set "NAME=scanner"
 set "SERVER=%SERVER_ARG%"
-if not defined SERVER if "%ASSUME_YES%"=="0" set /p "SERVER=Server URL [%DEFAULT_SERVER%]: "
 if not defined SERVER set "SERVER=%DEFAULT_SERVER%"
 set "TOKEN=%TOKEN_ARG%"
-if "%HAVE_TOKEN%"=="0" if "%ASSUME_YES%"=="0" set /p "TOKEN=API key (optional, press Enter to skip): "
 
 set "FAH_I_SERVER=%SERVER%"
 set "FAH_I_TOKEN=%TOKEN%"
 set "FAH_I_NAME=%NAME%"
 set "FAH_I_CONFIG=%CONFIG%"
-"%PYEXE%" %PYPRE% -c "import json,os; s=os.environ.get('FAH_I_SERVER','').strip().rstrip('/'); s=s if s.startswith(('http://','https://')) else 'https://forever-ah.appnest.cc'; c={'server':s,'token':os.environ.get('FAH_I_TOKEN','').strip()}; n=os.environ.get('FAH_I_NAME','').strip(); c.update({'contributor':n} if n else {}); c.update({'interval':15,'paths':[]}); open(os.environ['FAH_I_CONFIG'],'w',encoding='utf-8').write(json.dumps(c,indent=2)+'\n'); print('Saved companion.json (server: '+s+')')"
+echo Getting an upload key from %SERVER%
+"%PYEXE%" %PYPRE% "%~dp0enroll.py" "%SERVER%" "%NAME%" "%CONFIG%" "%TOKEN%"
 set "WRITE_RC=%ERRORLEVEL%"
 set "FAH_I_TOKEN="
 if "%WRITE_RC%"=="0" goto launch
@@ -163,9 +161,8 @@ exit /b 1
 REM ------------------------------------------------------------- launch
 :launch
 echo.
-echo Next: start WoW Forever, enable ForeverAHScanner on the character screen ^(AddOns^),
-echo open the Auction House and run /fah scan. Type /reload after scanning so WoW
-echo writes the prices to disk for the companion to upload.
+echo Next: start WoW Forever and open the Auction House. The scan starts on its own.
+echo Type /reload once so the prices are written for the companion to upload.
 if "%NO_LAUNCH%"=="0" goto do_launch
 echo Companion not started ^(--no-launch^). Start it later with: %PYEXE% %PYPRE% -m companion.uploader
 exit /b 0

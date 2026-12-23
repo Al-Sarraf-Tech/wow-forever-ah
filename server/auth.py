@@ -68,6 +68,7 @@ def _fingerprint(key: str) -> str:
 class KeyRegistry:
     """Maps configured API keys to labels. Lookups are constant-time."""
     keys: dict[str, str] = field(default_factory=dict)  # key -> label
+    enrolled: dict[str, str] = field(default_factory=dict)  # sha256 hex -> contributor label
 
     @property
     def open_mode(self) -> bool:
@@ -80,10 +81,13 @@ class KeyRegistry:
     def match(self, token: Optional[str]) -> Optional[str]:
         if not token:
             return None
+        raw = token.encode("utf-8")
         found = None
         for k, label in self.keys.items():
-            if hmac.compare_digest(k.encode("utf-8"), token.encode("utf-8")):
+            if hmac.compare_digest(k.encode("utf-8"), raw):
                 found = label
+        if found is None:
+            found = self.enrolled.get(hashlib.sha256(raw).hexdigest())
         return found
 
 
@@ -152,9 +156,13 @@ class Authenticator:
         return OPEN_MODE_WARNING if self.open_mode else None
 
     def status(self) -> dict:
+        labels = list(self.registry.labels)
+        for label in self.registry.enrolled.values():
+            if label not in labels:
+                labels.append(label)
         return {"ingest_auth": not self.open_mode, "open_mode": self.open_mode,
-                "configured_keys": len(self.registry.keys), "key_labels": self.registry.labels,
-                "warning": self.warning}
+                "configured_keys": len(self.registry.keys), "enrolled_keys": len(self.registry.enrolled),
+                "key_labels": labels, "warning": self.warning}
 
     def identify(self, authorization: Optional[str] = None, x_api_key: Optional[str] = None) -> AuthResult:
         """Return who is calling without raising. In open mode ok=True."""
@@ -251,6 +259,7 @@ class RateLimiter:
         env = os.environ if env is None else env
         self.ingest_per_min = _int_env(env, "RATE_LIMIT_PER_MIN", 120)
         self.read_per_min = _int_env(env, "RATE_LIMIT_READ_PER_MIN", 300)
+        self.enroll_per_min = _int_env(env, "ENROLL_PER_MIN", 6)
         self.disabled = _truthy(env.get("RATE_LIMIT_DISABLED"))
         self.limiter = SlidingWindowRateLimiter(window_sec)
 
@@ -261,6 +270,8 @@ class RateLimiter:
         return f"ip:{ip or 'unknown'}"
 
     def limit_for(self, scope: str) -> int:
+        if scope == "enroll":
+            return self.enroll_per_min
         return self.ingest_per_min if scope in ("ingest", "write") else self.read_per_min
 
     def check(self, client: str, scope: str = "read") -> dict:

@@ -140,6 +140,8 @@ _TABLES = [
     """CREATE TABLE IF NOT EXISTS watchlist (
   market TEXT NOT NULL, item_key TEXT NOT NULL, name TEXT, PRIMARY KEY (market, item_key))""",
     "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)",
+    """CREATE TABLE IF NOT EXISTS enrolled_keys (
+  token_hash TEXT PRIMARY KEY, label TEXT NOT NULL, created {INT} NOT NULL)""",
     # per-contributor scan totals (leaderboard), maintained on every successful ingest
     """CREATE TABLE IF NOT EXISTS contributor_stats (
   contributor TEXT PRIMARY KEY, scans_count {INT} NOT NULL DEFAULT 0, items_submitted {INT} NOT NULL DEFAULT 0,
@@ -313,6 +315,19 @@ class SQLStorage(AHStorage):
     def close(self) -> None:
         with self.lock:
             self.b.close()
+
+    def add_enrolled_key(self, token_hash: str, label: str, now: Optional[int] = None) -> None:
+        now = int(now if now is not None else time.time())
+        with self.lock:
+            self.b.execute(
+                "INSERT INTO enrolled_keys(token_hash, label, created) VALUES (?,?,?) "
+                "ON CONFLICT(token_hash) DO NOTHING",
+                (token_hash, label[:64], now),
+            )
+
+    def enrolled_keys(self) -> list[dict]:
+        with self.lock:
+            return self.b.all("SELECT token_hash, label, created FROM enrolled_keys")
 
     # ---- ingest
     def ingest_batch(self, payload: Union[dict, list], now: Optional[int] = None,
