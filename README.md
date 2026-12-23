@@ -281,6 +281,7 @@ WoW Forever AH is free and open source, and every feature stays that way. If it 
 
 - Bitcoin (BTC): `bc1q0n37yep409t7jcqxzqxpk8hqtggqvuwks0rp34`
 - Ethereum / Base / Polygon / Arbitrum (EVM): `0xdc0c587e811330C11e3E80caaB1961FA85Cadd81`
+- Litecoin (LTC): `ltc1q0hmj8u4njnqu5q92jlwpcjcefv2wgf8kjj04e5`
 
 ## License
 
