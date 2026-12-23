@@ -118,6 +118,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Docker layer cache lives on the self-hosted runner's own Docker daemon, so no remote cache is needed.
       # packages/*.zip are git-ignored, so make sure the directory the production image copies exists.
       - name: Prepare build context
         run: mkdir -p packages
@@ -130,8 +131,6 @@ jobs:
           push: false
           load: true
           tags: wow-forever-ah:ci-${{ github.sha }}
-          cache-from: type=gha,scope=prod
-          cache-to: type=gha,mode=max,scope=prod
 
       - name: Smoke-test production image
         run: |
@@ -157,8 +156,6 @@ jobs:
           push: false
           load: true
           tags: wow-forever-ah-ci:ci-${{ github.sha }}
-          cache-from: type=gha,scope=ci
-          cache-to: type=gha,mode=max,scope=ci
 
       - name: Clean up images
         if: always()
