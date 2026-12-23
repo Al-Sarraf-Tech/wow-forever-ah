@@ -279,6 +279,8 @@ cd companion-rs && cargo test
 
 WoW Forever AH is free and open source, and every feature stays that way. If it is useful to you and you want to support its upkeep, you can sponsor the project on [GitHub Sponsors](https://github.com/sponsors/jalsarraf0). Support is entirely voluntary.
 
+- Bitcoin (BTC): `bc1q0n37yep409t7jcqxzqxpk8hqtggqvuwks0rp34`
+
 ## License
 
 [MIT](LICENSE).
