@@ -1,4 +1,4 @@
 fastapi>=0.110
-uvicorn[standard]>=0.29
+uvicorn[standard]>=0.58.0
 # Optional: only needed when DATABASE_URL points to PostgreSQL (server/storage.py)
 # psycopg[binary]>=3.1
