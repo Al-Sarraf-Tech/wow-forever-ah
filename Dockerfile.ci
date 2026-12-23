@@ -5,7 +5,7 @@
 #
 #   docker compose -f docker-compose.ci.yml run --rm ci
 #   docker build -f Dockerfile.ci -t wow-forever-ah-ci . && docker run --rm -v "$PWD:/workspace" wow-forever-ah-ci
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 ARG NODE_MAJOR=22
 
