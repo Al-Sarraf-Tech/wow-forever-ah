@@ -45,7 +45,7 @@ git clone https://github.com/jalsarraf0/wow-forever-ah.git
 cd wow-forever-ah
 ```
 
-Or use GitHub's "Download ZIP" and unzip it. The installers below copy the addon into WoW, ask once for an optional contributor name, the server URL (default `https://forever-ah.appnest.cc`) and an optional API key, save those to `companion.json`, and start the Python companion. Leave the companion window open while you play.
+Or use GitHub's "Download ZIP" and unzip it. The installers below are a small menu: Install, Remove, or Quit. Install finds the game, copies the addon, connects this computer, and starts the companion. The player does not type a key or a server address. Leave the companion window open while you play.
 
 ## Install on Windows
 

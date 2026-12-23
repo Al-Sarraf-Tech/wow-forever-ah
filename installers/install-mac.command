@@ -23,6 +23,9 @@ DEFAULT_SERVER="https://forever-ah.appnest.cc"
 
 WOW_ARG=""; NAME_ARG=""; SERVER_ARG=""; TOKEN_ARG=""; HAVE_TOKEN=0
 SKIP_ADDON=0; NO_LAUNCH=0; ASSUME_YES=0
+MENU=0
+ACTION=install
+[ $# -eq 0 ] && MENU=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -50,9 +53,38 @@ ask() {  # ask "prompt" "default" -> REPLY_VALUE
 
 json_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr -d '\r\n'; }
 
-echo
-echo "Forever AH installer (macOS)"
-echo "============================"
+if [ "$MENU" = 1 ]; then
+  echo
+  echo "  Forever AH"
+  echo "  ----------"
+  echo
+  echo "  This adds the Auction House helper to your game."
+  echo "  You do not need to change any settings."
+  echo
+  echo "    1  Install"
+  echo "    2  Remove"
+  echo "    3  Quit"
+  echo
+  read -r -p "  Type 1, 2, or 3 and press Enter: " choice || choice=""
+  case "$choice" in
+    1) ACTION=install ;;
+    2) ACTION=remove ;;
+    3) echo; echo "  Nothing was changed."; exit 0 ;;
+    *) echo; echo "  Please run it again and type 1, 2, or 3."; exit 1 ;;
+  esac
+  echo
+  if [ "$ACTION" = "install" ]; then
+    echo "  Installing"
+    echo "  ----------"
+  else
+    echo "  Removing"
+    echo "  --------"
+  fi
+else
+  echo
+  echo "Forever AH installer (macOS)"
+  echo "============================"
+fi
 
 # ---------------------------------------------------------------- Python
 PY=""
@@ -137,6 +169,13 @@ elif [ "$SKIP_ADDON" = 0 ]; then
   done
 fi
 
+if [ "$ACTION" = "remove" ]; then
+  if [ -n "$FOREVER" ]; then
+    exec bash "$HERE/uninstall-mac.command" --yes --wow "$FOREVER"
+  fi
+  exec bash "$HERE/uninstall-mac.command" --yes
+fi
+
 # ---------------------------------------------------------------- addon
 if [ "$SKIP_ADDON" = 1 ]; then
   echo "Skipping addon install (--skip-addon)."
@@ -150,7 +189,7 @@ else
   mkdir -p "$DEST"
   rm -rf "$DEST/ForeverAHScanner"
   cp -R "$ADDON_SRC" "$DEST/ForeverAHScanner"
-  echo "Addon installed: $DEST/ForeverAHScanner"
+  echo "  Step 2 of 4   Added the Auction House helper."
 fi
 
 # ---------------------------------------------------------------- config
@@ -170,8 +209,15 @@ fi
 
 # ---------------------------------------------------------------- launch
 echo
-echo "Next: start WoW Forever and open the Auction House. The scan starts on its own."
-echo "Type /reload once so the prices are written for the companion to upload."
+echo "  Step 4 of 4   Finished."
+echo
+echo "  Open the game and open the Auction House."
+echo "  The scan starts on its own."
+echo "  When it finishes, type /reload once."
+if [ "$MENU" = 1 ] && [ "$NO_LAUNCH" = 0 ]; then
+  echo
+  read -r -p "  Press Enter to close. " _ || true
+fi
 if [ "$NO_LAUNCH" = 1 ]; then
   echo "Companion not started (--no-launch). Start it later with: $PY -m companion.uploader"
   exit 0

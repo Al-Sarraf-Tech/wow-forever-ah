@@ -17,24 +17,26 @@ def main() -> int:
         req = urllib.request.Request(
             server + "/api/v1/enroll",
             data=json.dumps({"name": name}).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "forever-ah-installer/1",
+            },
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=20) as resp:
                 token = (json.loads(resp.read().decode()).get("token") or "").strip()
             if token:
-                print(f"Upload key saved for {name}.")
+                print("  Step 3 of 4   This computer is connected.")
             else:
-                print("No upload key yet. The addon will still install.")
-        except Exception as exc:  # noqa: BLE001
-            print(f"Could not get an upload key ({exc}). The addon will still install.")
+                print("  Step 3 of 4   Not connected yet. The addon is still installed.")
+        except Exception:  # noqa: BLE001
+            print("  Step 3 of 4   Not connected yet. The addon is still installed.")
             token = ""
     body = {"server": server, "token": token, "contributor": name, "interval": 15, "paths": []}
     with open(config, "w", encoding="utf-8") as handle:
         json.dump(body, handle, indent=2)
         handle.write("\n")
-    print(f"Saved companion.json (server: {server})")
     return 0
 
 

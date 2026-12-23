@@ -27,6 +27,8 @@ set "HAVE_TOKEN=0"
 set "SKIP_ADDON=0"
 set "NO_LAUNCH=0"
 set "ASSUME_YES=0"
+set "MENU=0"
+if "%~1"=="" set "MENU=1"
 
 :parse
 if "%~1"=="" goto parsed
@@ -63,9 +65,41 @@ shift
 goto parse
 :parsed
 
+if not "%MENU%"=="1" goto begin
 echo.
-echo Forever AH installer ^(Windows^)
-echo ==============================
+echo   Forever AH
+echo   ----------
+echo.
+echo   This adds the Auction House helper to your game.
+echo   You do not need to change any settings.
+echo.
+echo     1  Install
+echo     2  Remove
+echo     3  Quit
+echo.
+set /p CHOICE=  Type 1, 2, or 3 and press Enter: 
+if "%CHOICE%"=="1" goto begin
+if "%CHOICE%"=="2" (
+  call "%~dp0uninstall-windows.bat" --yes
+  echo.
+  pause
+  exit /b 0
+)
+if "%CHOICE%"=="3" (
+  echo.
+  echo   Nothing was changed.
+  pause
+  exit /b 0
+)
+echo.
+echo   Please run it again and type 1, 2, or 3.
+pause
+exit /b 1
+
+:begin
+echo.
+echo   Installing
+echo   ----------
 
 REM ------------------------------------------------------------- Python
 set "PYEXE="
@@ -123,7 +157,7 @@ set "FAH_I_DST=%DEST%\ForeverAHScanner"
 if not exist "%DEST%\ForeverAHScanner\ForeverAHScanner.toc" goto addon_copy_failed
 goto addon_copied
 :addon_copied
-echo Addon installed: %DEST%\ForeverAHScanner
+echo   Step 2 of 4   Added the Auction House helper.
 goto config
 :addon_copy_failed
 echo Could not copy the addon to "%DEST%". Try running this installer as administrator.
