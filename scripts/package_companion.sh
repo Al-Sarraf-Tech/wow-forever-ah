@@ -24,7 +24,7 @@ chmod +x "$STAGE/$NAME/companion/installers/start-mac-linux.sh" 2>/dev/null || t
 
 cat > "$STAGE/$NAME/companion.json.example" <<'EOF'
 {
-  "server": "https://forever-ah.appnest.cc",
+  "server": "https://auction.appnest.cc",
   "token": "",
   "interval": 15,
   "paths": []
@@ -59,7 +59,7 @@ Quick start
   Linux   : ./companion/installers/start-mac-linux.sh
 
   The FIRST time, it asks once for:
-    Server URL  - e.g. https://forever-ah.appnest.cc
+    Server URL  - e.g. https://auction.appnest.cc
     API key     - optional, press Enter to skip unless you were given one
   It saves these to companion.json next to this README, so next time you just
   double-click. To change them, edit companion.json or delete it to be asked again.

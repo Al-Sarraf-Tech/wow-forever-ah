@@ -6,7 +6,7 @@
 # Usage: ./installers/install-mac.command (or bash installers/install-mac.command) [options]
 #   --wow PATH        WoW Forever folder (the _forever_ folder, or the WoW folder containing it)
 #   --name NAME       contributor name saved in companion.json
-#   --server URL      server URL saved in companion.json (default https://forever-ah.appnest.cc)
+#   --server URL      server URL saved in companion.json (default https://auction.appnest.cc)
 #   --token KEY       optional ingest API key saved in companion.json
 #   --skip-addon      do not install the addon
 #   --no-launch       install and configure only, do not start the companion
@@ -19,7 +19,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 ADDON_SRC="$ROOT/addon/ForeverAHScanner"
 CONFIG="$ROOT/companion.json"
-DEFAULT_SERVER="https://forever-ah.appnest.cc"
+DEFAULT_SERVER="https://auction.appnest.cc"
 
 WOW_ARG=""; NAME_ARG=""; SERVER_ARG=""; TOKEN_ARG=""; HAVE_TOKEN=0
 SKIP_ADDON=0; NO_LAUNCH=0; ASSUME_YES=0

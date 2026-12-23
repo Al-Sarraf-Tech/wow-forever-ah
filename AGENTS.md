@@ -44,10 +44,11 @@ and `companion.json`. It does not delete WoW.
 | `installers/install-*.sh` `*.bat` `*.command` | The menu the player runs. |
 | `installers/uninstall-*` | Remove. |
 | `installers/enroll.py` | Asks the server for a key. Shared by all three installers. |
-| `server/` | FastAPI site at https://forever-ah.appnest.cc |
+| `server/` | FastAPI site at https://auction.appnest.cc |
 
-https://auctionhouse.appnest.cc is a different program. Its files are on
-Amarillo at `/docker/auctionhouse`, not in this repo.
+The only public name is https://auction.appnest.cc. The board people see
+is the PVP terminal at `/docker/auctionhouse`. Uploads on that same name are
+proxied to this server. Do not publish `forever-ah` or `auctionhouse` again.
 
 ## Checks
 

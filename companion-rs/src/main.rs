@@ -20,7 +20,7 @@ snapshots to POST {server}/api/v1/ingest. GoonbergTerminal.lua is never read.\n\
 Settings come from companion.json (next to this program or in the current folder); CLI flags override it."
 )]
 struct Cli {
-    /// Server base URL, e.g. https://forever-ah.appnest.cc
+    /// Server base URL, e.g. https://auction.appnest.cc
     #[arg(long, value_name = "URL")]
     server: Option<String>,
 

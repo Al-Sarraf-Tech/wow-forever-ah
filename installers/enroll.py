@@ -12,7 +12,7 @@ def main() -> int:
     config = sys.argv[3] if len(sys.argv) > 3 else ""
     token = (sys.argv[4] if len(sys.argv) > 4 else "").strip()
     if not server.startswith(("http://", "https://")):
-        server = "https://forever-ah.appnest.cc"
+        server = "https://auction.appnest.cc"
     if not token:
         req = urllib.request.Request(
             server + "/api/v1/enroll",

@@ -6,8 +6,8 @@
 
 A live Auction House price ticker for WoW Forever, fed by players' own scans. It includes the `ForeverAHScanner` addon, a desktop companion that uploads prices, and a server with a dashboard.
 
-- Live dashboard: https://forever-ah.appnest.cc
-- Downloads: [ForeverAHScanner.zip](https://forever-ah.appnest.cc/download/ForeverAHScanner.zip) and [forever-ah-companion.zip](https://forever-ah.appnest.cc/download/forever-ah-companion.zip)
+- Live dashboard: https://auction.appnest.cc
+- Downloads: [ForeverAHScanner.zip](https://auction.appnest.cc/download/ForeverAHScanner.zip) and [forever-ah-companion.zip](https://auction.appnest.cc/download/forever-ah-companion.zip)
 
 ## How it works
 
@@ -23,9 +23,9 @@ The dashboard also has a contributor leaderboard and Discord price alerts. An al
 | You want to... | Install | Needs Python? |
 |---|---|---|
 | Run the simplest companion | **Rust companion**: one `forever-ah-companion` binary from the [Releases](https://github.com/jalsarraf0/wow-forever-ah/releases) page, or built with `cargo` | No |
-| Read every line of the companion before running it | **Python companion** ([forever-ah-companion.zip](https://forever-ah.appnest.cc/download/forever-ah-companion.zip)): plain Python, standard library only | Yes, Python 3.9+ |
+| Read every line of the companion before running it | **Python companion** ([forever-ah-companion.zip](https://auction.appnest.cc/download/forever-ah-companion.zip)): plain Python, standard library only | Yes, Python 3.9+ |
 | Keep using Auctionator, TSM or Goonberg | Either companion. Both read `Auctionator.lua`, `TradeSkillMaster.lua` and `GoonbergShare.lua`; no addon switch needed | Depends on companion |
-| Get the fastest targeted scans | The `ForeverAHScanner` addon ([ForeverAHScanner.zip](https://forever-ah.appnest.cc/download/ForeverAHScanner.zip)) plus either companion. It adds `/fah watch` watchlist scans and guild price sync | Depends on companion |
+| Get the fastest targeted scans | The `ForeverAHScanner` addon ([ForeverAHScanner.zip](https://auction.appnest.cc/download/ForeverAHScanner.zip)) plus either companion. It adds `/fah watch` watchlist scans and guild price sync | Depends on companion |
 
 The Rust and Python companions produce the same uploads from the same files.
 

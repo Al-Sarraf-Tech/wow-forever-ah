@@ -14,7 +14,7 @@ launcher. CLI flags override companion.json, which overrides environment variabl
 
 Examples:
   python3 -m companion.uploader --once --dry-run
-  python3 -m companion.uploader --server https://forever-ah.appnest.cc --interval 15
+  python3 -m companion.uploader --server https://auction.appnest.cc --interval 15
   python3 -m companion.uploader --setup        # ask for server URL / API key, save companion.json
 """
 from __future__ import annotations

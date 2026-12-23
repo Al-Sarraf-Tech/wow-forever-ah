@@ -8,7 +8,7 @@ ports, query strings, fragments) is rejected, and outbound posts never follow re
 
 Environment:
   ALERTS_DISABLED=1        skip alert evaluation after ingests
-  ALERT_SITE_URL           link included in the Discord embed (default https://forever-ah.appnest.cc)
+  ALERT_SITE_URL           link included in the Discord embed (default https://auction.appnest.cc)
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from typing import Any, Callable, Optional
 log = logging.getLogger("wow_forever_ah.alerts")
 
 WEBHOOK_RE = re.compile(r"^https://(?:ptb\.|canary\.)?(?:discord\.com|discordapp\.com)/api/webhooks/\d+/[A-Za-z0-9._-]+$")
-SITE_URL = os.environ.get("ALERT_SITE_URL", "https://forever-ah.appnest.cc")
+SITE_URL = os.environ.get("ALERT_SITE_URL", "https://auction.appnest.cc")
 DEFAULT_COOLDOWN_SEC = 900
 MIN_COOLDOWN_SEC = 60
 MAX_COOLDOWN_SEC = 30 * 86400

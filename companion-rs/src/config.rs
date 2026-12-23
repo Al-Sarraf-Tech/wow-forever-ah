@@ -498,13 +498,13 @@ mod tests {
     #[test]
     fn loads_companion_json_fields() {
         let cfg = parse_config(
-            r#"{"server": "https://forever-ah.appnest.cc/", "api_key": "k123", "contributor": "jamal-pc",
+            r#"{"server": "https://auction.appnest.cc/", "api_key": "k123", "contributor": "jamal-pc",
                 "saved_vars_dir": "/games/wow/_forever_/WTF/Account/X/SavedVariables", "interval": 10,
                 "sources": ["forever_ah", "auctionator"]}"#,
         )
         .unwrap();
         let s = resolve(&cfg, None, &Overrides::default()).unwrap();
-        assert_eq!(s.server, "https://forever-ah.appnest.cc");
+        assert_eq!(s.server, "https://auction.appnest.cc");
         assert_eq!(s.api_key.as_deref(), Some("k123"));
         assert_eq!(s.contributor.as_deref(), Some("jamal-pc"));
         assert_eq!(

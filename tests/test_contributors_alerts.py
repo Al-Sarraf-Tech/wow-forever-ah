@@ -218,7 +218,7 @@ def test_alert_fires_and_respects_cooldown(env):
     url, payload = poster.calls[0]
     assert url == HOOK
     emb = payload["embeds"][0]
-    assert emb["url"] == "https://forever-ah.appnest.cc"
+    assert emb["url"] == "https://auction.appnest.cc"
     fields = {f["name"]: f["value"] for f in emb["fields"]}
     assert fields["Market"] == MARKET
     assert fields["Current price"] == "1s 20c"

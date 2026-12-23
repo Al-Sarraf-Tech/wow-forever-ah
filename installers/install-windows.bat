@@ -6,7 +6,7 @@ REM
 REM Options:
 REM   --wow "PATH"     WoW Forever folder (the _forever_ folder, or the WoW folder containing it)
 REM   --name NAME      contributor name saved in companion.json
-REM   --server URL     server URL saved in companion.json (default https://forever-ah.appnest.cc)
+REM   --server URL     server URL saved in companion.json (default https://auction.appnest.cc)
 REM   --token KEY      optional ingest API key saved in companion.json
 REM   --skip-addon     do not install the addon
 REM   --no-launch      install and configure only, do not start the companion
@@ -18,7 +18,7 @@ cd /d "%~dp0\.."
 set "ROOT=%CD%"
 set "ADDON_SRC=%ROOT%\addon\ForeverAHScanner"
 set "CONFIG=%ROOT%\companion.json"
-set "DEFAULT_SERVER=https://forever-ah.appnest.cc"
+set "DEFAULT_SERVER=https://auction.appnest.cc"
 set "WOW_ARG="
 set "NAME_ARG="
 set "SERVER_ARG="
