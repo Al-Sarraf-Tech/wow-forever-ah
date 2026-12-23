@@ -54,7 +54,7 @@ jobs:
           python -m zipfile -l dist/ForeverAHScanner.zip
           python -m zipfile -l dist/forever-ah-companion-python.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages
           path: dist/*
@@ -157,7 +157,7 @@ jobs:
           tar -czf "dist/${{ matrix.archive }}" -C stage "$BIN" README-companion.txt
           tar -tzf "dist/${{ matrix.archive }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rust-${{ matrix.name }}
           path: dist/${{ matrix.archive }}
