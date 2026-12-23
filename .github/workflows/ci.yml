@@ -1,0 +1,165 @@
+# CI for wow-forever-ah.
+#
+# Runs on the self-hosted Docker runner on Amarillo (label: wow-forever-ah), which has
+# Python 3.12, pytest, Node 22, Rust stable (rustfmt, clippy), shellcheck and the Docker CLI
+# pre-installed (see docker/github-runner/Dockerfile).
+#
+# Security: pull_request is deliberately NOT a trigger. Self-hosted runners must not execute
+# code from untrusted fork pull requests. PRs are covered by running scripts/ci-local.sh
+# (or docker compose -f docker-compose.ci.yml run --rm ci) before merging.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-and-web:
+    name: Python tests, dashboard JS, shellcheck
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tool versions
+        run: |
+          python --version
+          node --version
+          shellcheck --version
+
+      - name: Install Python dependencies
+        run: python -m pip install -r server/requirements.txt pytest httpx
+
+      - name: Python tests
+        run: python -m pytest -q -p no:cacheprovider tests/
+
+      - name: Dashboard JS syntax check
+        run: node --check server/static/app.js
+
+      - name: Shellcheck
+        run: |
+          shopt -s nullglob
+          files=(scripts/*.sh installers/*.sh installers/*.command companion/installers/*.sh)
+          if (( ${#files[@]} )); then
+            shellcheck "${files[@]}"
+            echo "shellcheck clean: ${files[*]}"
+          else
+            echo "No shell scripts found"
+          fi
+
+      - name: Packaging dry-run
+        run: |
+          bash scripts/package_addon.sh
+          bash scripts/package_companion.sh
+          python -m zipfile -l packages/ForeverAHScanner.zip
+          python -m zipfile -l packages/forever-ah-companion.zip
+
+  rust-companion:
+    name: Rust companion (fmt, clippy, test)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: companion-rs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for companion-rs
+        id: rust
+        working-directory: .
+        run: |
+          if [ -f companion-rs/Cargo.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "companion-rs/Cargo.toml not present; skipping Rust checks"
+          fi
+
+      - name: Tool versions
+        if: steps.rust.outputs.present == 'true'
+        run: rustc --version && cargo --version
+
+      # The runner keeps ~/.cargo between jobs, so downloaded crates are reused.
+      - name: cargo fmt --check
+        if: steps.rust.outputs.present == 'true'
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        if: steps.rust.outputs.present == 'true'
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test
+        if: steps.rust.outputs.present == 'true'
+        run: cargo test
+
+  docker-build:
+    name: Docker build (production + CI image)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Docker is available
+        run: |
+          if ! docker version >/dev/null 2>&1; then
+            echo "::error::Docker is not reachable from the runner. Mount /var/run/docker.sock and set DOCKER_GID (see docker-compose.runner.yml)."
+            exit 1
+          fi
+          docker version --format '{{.Server.Version}}'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # packages/*.zip are git-ignored, so make sure the directory the production image copies exists.
+      - name: Prepare build context
+        run: mkdir -p packages
+
+      - name: Build production image (server/Dockerfile)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: false
+          load: true
+          tags: wow-forever-ah:ci-${{ github.sha }}
+          cache-from: type=gha,scope=prod
+          cache-to: type=gha,mode=max,scope=prod
+
+      - name: Smoke-test production image
+        run: |
+          cid="$(docker run -d --rm -e PORT=8765 wow-forever-ah:ci-${{ github.sha }})"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$cid" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=4)" 2>/dev/null; then
+              echo "Production image is healthy"
+              docker exec "$cid" sh -c 'test "$(id -u)" != 0' && echo "Runs as non-root"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Production image did not become healthy"
+          docker logs "$cid" || true
+          exit 1
+
+      - name: Build CI image (Dockerfile.ci)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.ci
+          push: false
+          load: true
+          tags: wow-forever-ah-ci:ci-${{ github.sha }}
+          cache-from: type=gha,scope=ci
+          cache-to: type=gha,mode=max,scope=ci
+
+      - name: Clean up images
+        if: always()
+        run: docker image rm -f "wow-forever-ah:ci-${{ github.sha }}" "wow-forever-ah-ci:ci-${{ github.sha }}" >/dev/null 2>&1 || true

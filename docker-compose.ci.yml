@@ -1,0 +1,18 @@
+# One-command local CI: builds the all-in-one CI image and runs the full suite
+# against the current checkout. No host setup beyond Docker.
+#
+#   docker compose -f docker-compose.ci.yml run --rm ci
+#   docker compose -f docker-compose.ci.yml build ci        # rebuild after tool changes
+services:
+  ci:
+    build:
+      context: .
+      dockerfile: Dockerfile.ci
+    image: wow-forever-ah-ci:local
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+    environment:
+      CI: "true"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["bash", "/workspace/scripts/ci-local.sh"]

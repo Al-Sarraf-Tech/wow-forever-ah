@@ -1,0 +1,35 @@
+# Self-hosted GitHub Actions runner for Amarillo.
+#
+#   1. Put GITHUB_URL and a fresh RUNNER_TOKEN in .env.runner (never commit it):
+#        GITHUB_URL=https://github.com/<owner>/wow-forever-ah
+#        RUNNER_TOKEN=<token from Settings -> Actions -> Runners -> New self-hosted runner>
+#   2. docker compose -f docker-compose.runner.yml up -d --build
+#   3. Check: docker compose -f docker-compose.runner.yml logs -f runner
+#
+# The registration is stored in the runner-config volume, so later restarts do not need a token.
+services:
+  runner:
+    build:
+      context: .
+      dockerfile: docker/github-runner/Dockerfile
+    image: wow-forever-ah-runner:local
+    container_name: wow-forever-ah-runner
+    restart: unless-stopped
+    env_file:
+      - path: .env.runner
+        required: false
+    environment:
+      GITHUB_URL: "${GITHUB_URL:-}"
+      RUNNER_TOKEN: "${RUNNER_TOKEN:-}"
+      RUNNER_NAME: "${RUNNER_NAME:-amarillo-wow-forever-ah}"
+      RUNNER_LABELS: "${RUNNER_LABELS:-wow-forever-ah}"
+    volumes:
+      # Keeps the runner registration and ~/.cargo / tool caches across restarts.
+      - runner-home:/home/runner
+      # Lets the docker-build job build images with the host's Docker daemon.
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 4g
+
+volumes:
+  runner-home:
+    name: wow-forever-ah-runner-home

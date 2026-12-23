@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wow-forever-ah-data
+  namespace: wow-forever-ah
+  labels:
+    app.kubernetes.io/name: wow-forever-ah
+spec:
+  accessModes:
+    - ReadWriteOnce
+  # K3s ships the Rancher local-path provisioner as the default StorageClass.
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi

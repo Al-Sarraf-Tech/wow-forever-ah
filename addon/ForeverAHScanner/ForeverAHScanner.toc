@@ -1,0 +1,10 @@
+## Interface: 11505
+## Title: Forever AH Scanner
+## Notes: Prices-only Auction House scanner for WoW Forever. Writes ForeverAHScannerDB (no character, gold or personal data).
+## Author: Jamal
+## Version: 1.1.0
+## X-License: MIT
+## X-Game: WoW Forever 1.60.1
+## SavedVariables: ForeverAHScannerDB
+
+ForeverAHScanner.lua

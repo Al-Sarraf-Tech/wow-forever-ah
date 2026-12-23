@@ -1,0 +1,213 @@
+# Build release artifacts for wow-forever-ah and publish a GitHub Release.
+#
+# Trigger: push a tag like v1.0.0, or run manually (workflow_dispatch) and give the tag to publish.
+# Uses GitHub-hosted runners so Windows, macOS (arm64 + Intel) and Linux binaries are built natively
+# or cross-compiled on the OS they target.
+#
+# Artifacts attached to the release:
+#   ForeverAHScanner.zip                       in-game addon
+#   forever-ah-companion-python.zip            Python companion (stdlib only)
+#   forever-ah-companion-windows-x64.zip       forever-ah-companion.exe + README-companion.txt
+#   forever-ah-companion-macos-arm64.tar.gz    Apple Silicon
+#   forever-ah-companion-macos-x64.tar.gz      Intel Mac
+#   forever-ah-companion-linux-x64.tar.gz
+#   SHA256SUMS.txt
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish (for example v1.0.0). Leave empty to build artifacts only."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  BIN: forever-ah-companion
+  CARGO_TERM_COLOR: always
+
+jobs:
+  packages:
+    name: Addon and Python companion zips
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build packages
+        run: |
+          bash scripts/package_addon.sh
+          bash scripts/package_companion.sh
+          mkdir -p dist
+          cp packages/ForeverAHScanner.zip dist/ForeverAHScanner.zip
+          cp packages/forever-ah-companion.zip dist/forever-ah-companion-python.zip
+          python -m zipfile -l dist/ForeverAHScanner.zip
+          python -m zipfile -l dist/forever-ah-companion-python.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*
+          if-no-files-found: error
+
+  rust:
+    name: Rust companion (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: forever-ah-companion-windows-x64.zip
+            exe: .exe
+          - name: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            archive: forever-ah-companion-macos-arm64.tar.gz
+            exe: ""
+          - name: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            archive: forever-ah-companion-macos-x64.tar.gz
+            exe: ""
+          - name: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: forever-ah-companion-linux-x64.tar.gz
+            exe: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: companion-rs
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        working-directory: companion-rs
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      # Intel macOS binaries cannot run on the arm64 macOS runner, so tests run on the other targets.
+      - name: Test
+        if: matrix.name != 'macos-x64'
+        working-directory: companion-rs
+        run: cargo test --locked --target ${{ matrix.target }}
+
+      - name: Stage README-companion.txt
+        shell: bash
+        run: |
+          mkdir -p stage
+          for f in companion-rs/README-companion.txt README-companion.txt installers/README-companion.txt; do
+            if [ -f "$f" ]; then cp "$f" stage/README-companion.txt; break; fi
+          done
+          if [ ! -f stage/README-companion.txt ]; then
+            {
+              echo "FOREVER AH COMPANION (single binary)"
+              echo "==================================="
+              echo
+              echo "Uploads World of Warcraft Forever auction house PRICE data from your"
+              echo "SavedVariables files to the Forever AH server. It sends prices only."
+              echo
+              echo "Quick start"
+              echo "  Windows : double-click forever-ah-companion.exe"
+              echo "  macOS   : open Terminal in this folder and run ./forever-ah-companion"
+              echo "  Linux   : ./forever-ah-companion"
+              echo
+              echo "Useful options"
+              echo "  forever-ah-companion --help"
+              echo
+              echo "Full documentation: https://github.com/${{ github.repository }}"
+            } > stage/README-companion.txt
+          fi
+
+      - name: Package (Windows zip)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cp "companion-rs/target/${{ matrix.target }}/release/$BIN${{ matrix.exe }}" stage/
+          mkdir -p dist
+          python -c "import zipfile; z = zipfile.ZipFile('dist/${{ matrix.archive }}', 'w', zipfile.ZIP_DEFLATED); [z.write('stage/' + n, n) for n in ('$BIN${{ matrix.exe }}', 'README-companion.txt')]; z.close()"
+          python -m zipfile -l "dist/${{ matrix.archive }}"
+
+      - name: Package (macOS / Linux tar.gz)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cp "companion-rs/target/${{ matrix.target }}/release/$BIN" stage/
+          chmod +x "stage/$BIN"
+          mkdir -p dist
+          tar -czf "dist/${{ matrix.archive }}" -C stage "$BIN" README-companion.txt
+          tar -tzf "dist/${{ matrix.archive }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-${{ matrix.name }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Checksums and GitHub Release
+    needs: [packages, rust]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          ls -l
+          sha256sum -- * > SHA256SUMS.txt
+          sed -i '/ SHA256SUMS.txt$/d' SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Decide release tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag=""
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            tag="${{ github.ref_name }}"
+          elif [ -n "$INPUT_TAG" ]; then
+            tag="$INPUT_TAG"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then
+            echo "No tag given: artifacts were built but no GitHub Release will be published."
+          fi
+
+      - name: Publish GitHub Release
+        if: steps.tag.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: ${{ steps.tag.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/ForeverAHScanner.zip
+            dist/forever-ah-companion-python.zip
+            dist/forever-ah-companion-windows-x64.zip
+            dist/forever-ah-companion-macos-arm64.tar.gz
+            dist/forever-ah-companion-macos-x64.tar.gz
+            dist/forever-ah-companion-linux-x64.tar.gz
+            dist/SHA256SUMS.txt

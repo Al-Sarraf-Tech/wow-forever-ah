@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wow-forever-ah
+  labels:
+    app.kubernetes.io/name: wow-forever-ah
+    app.kubernetes.io/part-of: wow-forever-ah
+    pod-security.kubernetes.io/enforce: baseline

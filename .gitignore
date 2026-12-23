@@ -1,0 +1,54 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+.env.runner
+.env.runner.*
+companion.json
+**/companion.json
+
+# Databases
+*.sqlite
+*.sqlite3
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+data/
+server/data/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# Node
+node_modules/
+
+# Build output and archives
+packages/*.zip
+*.tgz
+*.tar.gz
+*.zip
+dist/
+build/
+
+# Backups, logs, editor and OS files
+*.orig
+*.bak
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local deployment notes (contain host-specific paths)
+deploy/amarillo-audit.md
+
+# Rust
+target/
+companion-rs/target/

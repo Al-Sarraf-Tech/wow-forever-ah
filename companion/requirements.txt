@@ -1,0 +1,1 @@
+# The companion uploader uses only the Python 3.9+ standard library.

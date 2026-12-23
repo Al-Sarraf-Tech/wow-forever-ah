@@ -1,0 +1,31 @@
+services:
+  forever-ah:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: wow-forever-ah:local
+    container_name: wow-forever-ah
+    restart: unless-stopped
+    # Host networking: Docker on Amarillo had no free bridge subnet ranges.
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "${AH_PORT:-8765}"
+      DB_PATH: /data/ah.sqlite3
+      PACKAGES_DIR: /app/packages
+      TICKER_INTERVAL_SEC: "${TICKER_INTERVAL_SEC:-10}"
+    volumes:
+      - forever-ah-data:/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8765/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  forever-ah-data:
+    name: wow-forever-ah-data

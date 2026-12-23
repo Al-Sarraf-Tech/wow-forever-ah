@@ -1,0 +1,116 @@
+# Security scans for wow-forever-ah.
+#
+# Runs on the self-hosted Docker runner on Amarillo (label: wow-forever-ah), which has
+# gitleaks, bandit, pip-audit and cargo-audit pre-installed (see docker/github-runner/Dockerfile).
+#
+# pull_request is deliberately NOT a trigger: self-hosted runners must not run untrusted fork code.
+name: Security
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, Mondays 06:17 UTC (00:17 America/Chicago during CST)
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Example env files (.env.example) ship empty placeholders such as "BLIZZARD_CLIENT_SECRET=",
+  # which gitleaks' generic-api-key rule flags. gitleaks skips those files, and the step
+  # "Check example env files contain only empty placeholders" fails if one ever holds a value.
+  GITLEAKS_CONFIG_TOML: |
+    [extend]
+    useDefault = true
+
+    [allowlist]
+    description = "Example env files, checked separately for non-empty placeholder values"
+    paths = ['''(^|/)\.env\.example''', '''\.example''']
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check example env files contain only empty placeholders
+        run: |
+          status=0
+          while IFS= read -r -d '' f; do
+            if grep -nEi '^[[:space:]]*#?[[:space:]]*[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|API_KEY|PRIVATE_KEY)[A-Z0-9_]*[[:space:]]*=[[:space:]]*[^[:space:]#]+' "$f"; then
+              echo "::error file=$f::non-empty secret-like value in example file"
+              status=1
+            fi
+          done < <(find . -path ./.git -prune -o -path ./.venv -prune -o -type f -name '*.example' -print0)
+          if [ "$status" -eq 0 ]; then echo "Example files contain only empty placeholders"; fi
+          exit "$status"
+
+      - name: Scan working tree
+        run: gitleaks dir . --redact --no-banner --verbose
+
+      - name: Scan git history
+        run: |
+          if git rev-parse --git-dir >/dev/null 2>&1; then
+            gitleaks git . --redact --no-banner --verbose
+          else
+            echo "Not a git checkout with history; working tree scan already ran"
+          fi
+
+  python-sast:
+    name: Python SAST (bandit)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Full report (all severities) is printed; the job fails on HIGH severity findings.
+      # Known MEDIUM findings are pattern warnings (urllib urlopen scheme checks, SQL built
+      # from internal constants) and are reviewed in SECURITY.md.
+      - name: bandit -r server/ companion/
+        run: |
+          bandit -r server/ companion/ -f txt || true
+          bandit -r server/ companion/ -q --severity-level high
+
+  python-cves:
+    name: Python dependency CVEs (pip-audit)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pip-audit
+        run: |
+          pip-audit -r server/requirements.txt
+          if [ -s companion/requirements.txt ] && grep -qvE '^\s*(#|$)' companion/requirements.txt; then
+            pip-audit -r companion/requirements.txt --no-deps
+          else
+            echo "companion/requirements.txt has no third-party dependencies (stdlib only)"
+          fi
+
+  rust-cves:
+    name: Rust dependency CVEs (cargo audit)
+    runs-on: [self-hosted, linux, wow-forever-ah]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: cargo audit
+        run: |
+          if [ -f companion-rs/Cargo.lock ]; then
+            cd companion-rs && cargo audit
+          elif [ -f companion-rs/Cargo.toml ]; then
+            echo "companion-rs/Cargo.lock missing; generating one for the audit"
+            cd companion-rs && cargo generate-lockfile && cargo audit
+          else
+            echo "companion-rs/ not present; skipping cargo audit"
+          fi

@@ -1,0 +1,30 @@
+[package]
+name = "forever-ah-companion"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Single-binary desktop companion that uploads WoW Forever auction prices from SavedVariables to the Forever AH server"
+rust-version = "1.75"
+
+[lib]
+name = "forever_ah_companion"
+path = "src/lib.rs"
+
+[[bin]]
+name = "forever-ah-companion"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+# rustls TLS: pure Rust, no OpenSSL system libraries needed for cross-compilation.
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

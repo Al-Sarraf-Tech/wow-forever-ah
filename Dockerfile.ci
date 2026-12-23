@@ -1,0 +1,53 @@
+# All-in-one CI runner image for wow-forever-ah.
+# Contains everything needed to test, lint and package the whole repo:
+#   Python 3.12 + server requirements + pytest + httpx, Node.js 22, Rust stable
+#   (rustfmt, clippy), shellcheck, git, curl, zip, unzip, jq, build-essential, pkg-config.
+#
+#   docker compose -f docker-compose.ci.yml run --rm ci
+#   docker build -f Dockerfile.ci -t wow-forever-ah-ci . && docker run --rm -v "$PWD:/workspace" wow-forever-ah-ci
+FROM python:3.12-slim-bookworm
+
+ARG NODE_MAJOR=22
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# System tools
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git curl ca-certificates zip unzip jq shellcheck \
+        build-essential pkg-config libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 22 from the official NodeSource apt repository (used for: node --check server/static/app.js)
+RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" -o /tmp/nodesource_setup.sh \
+    && bash /tmp/nodesource_setup.sh \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -f /tmp/nodesource_setup.sh \
+    && rm -rf /var/lib/apt/lists/* \
+    && node --version && npm --version
+
+# Rust stable with rustfmt and clippy (system-wide so any user can run it)
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --default-toolchain stable --component rustfmt,clippy --no-modify-path \
+    && chmod -R a+rX "$RUSTUP_HOME" "$CARGO_HOME" \
+    && rustc --version && cargo --version && cargo fmt --version && cargo clippy --version
+
+# Python dependencies: server runtime + test tooling
+COPY server/requirements.txt /tmp/requirements.txt
+RUN pip install -r /tmp/requirements.txt pytest httpx \
+    && rm -f /tmp/requirements.txt
+
+# Sanity check: every tool the CI script calls is present
+RUN git --version && shellcheck --version | head -2 && zip --version | head -2 \
+    && unzip -v | head -1 && jq --version && python -m pytest --version
+
+WORKDIR /workspace
+
+# Default: run the full local CI suite against the repo mounted (or copied) at /workspace.
+CMD ["bash", "/workspace/scripts/ci-local.sh"]

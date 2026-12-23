@@ -1,0 +1,18 @@
+[project]
+name = "forever-ah-uploader"
+version = "1.0.0"
+description = "Opt-in SavedVariables uploader for the WoW Forever AH ticker (stdlib only)"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+forever-ah-uploader = "companion.uploader:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["companion", "companion.parsers"]
+package-dir = { companion = "." }

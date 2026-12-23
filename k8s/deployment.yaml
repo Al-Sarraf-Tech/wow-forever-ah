@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wow-forever-ah
+  namespace: wow-forever-ah
+  labels:
+    app.kubernetes.io/name: wow-forever-ah
+    app.kubernetes.io/part-of: wow-forever-ah
+spec:
+  replicas: 1
+  # SQLite on a ReadWriteOnce local-path volume: never run two pods at once,
+  # so stop the old pod before starting the new one.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wow-forever-ah
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wow-forever-ah
+        app.kubernetes.io/part-of: wow-forever-ah
+    spec:
+      # The local-path volume lives on one node. Pin the pod there so a
+      # reschedule never lands on a node without the data (see README).
+      nodeSelector:
+        wow-forever-ah/data: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # Make the mounted volume writable by uid 10001 (the image's "ah" user).
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wow-forever-ah
+          # Local image built on the node and imported into K3s containerd
+          # (see README). Never pull from a registry.
+          image: wow-forever-ah:local
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8765
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8765"
+            - name: DB_PATH
+              value: /data/ah.sqlite3
+            - name: PACKAGES_DIR
+              value: /app/packages
+          # Optional secrets/config (INGEST_API_KEY, etc.). Created out of band;
+          # the pod still starts when the Secret does not exist.
+          envFrom:
+            - secretRef:
+                name: wow-forever-ah-secrets
+                optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 4
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: wow-forever-ah-data
+        - name: tmp
+          emptyDir: {}
