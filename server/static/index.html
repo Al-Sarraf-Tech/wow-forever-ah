@@ -28,7 +28,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--mono); }
-body { font-size: 18px; min-height: 100vh; display: flex; flex-direction: column; }
+body { font-size: 15px; min-height: 100vh; display: flex; flex-direction: column; }
 button, select, input { font: inherit; }
 button { cursor: pointer; }
 a { color: var(--amber2); }
@@ -43,18 +43,18 @@ a { color: var(--amber2); }
 
 /* ---------- header ---------- */
 .topbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px;
-  padding: 8px 14px;
-  background: #ff9900;
-  border-bottom: 1px solid #ff9900;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px;
+  padding: 8px 16px;
+  background: #000000;
+  border-bottom: 2px solid #ff9900;
 }
 .brand { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.logo { font-size: 40px; filter: none; }
+.logo { font-size: 20px; line-height: 1; padding: 6px 9px; background: #ff9900; color: #000; filter: none; }
 .brand h1 {
-  margin: 0; font-size: 42px; font-weight: 900; letter-spacing: 3px; color: #000000;
+  margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 2px; color: #ff9900;
   text-shadow: none;
 }
-.brand .sub { font-size: 14px; color: #000000; letter-spacing: 1px; font-weight: 700; }
+.brand .sub { font-size: 13px; color: #9a9a9a; letter-spacing: 1px; font-weight: 700; }
 .topbar .spacer { flex: 1; }
 .live-badge {
   display: inline-flex; align-items: center; gap: 10px;
@@ -68,22 +68,22 @@ a { color: var(--amber2); }
 .live-badge.wait { color: #000; background: var(--amber); border-color: var(--amber2); }
 @keyframes pulse { 0%, 100% { box-shadow: none; } 50% { box-shadow: none; } }
 @keyframes blink { 50% { opacity: .55; } }
-.clock { font-size: 22px; color: #000000; font-weight: 800; font-variant-numeric: tabular-nums; }
+.clock { font-size: 18px; color: #ff9900; font-weight: 800; font-variant-numeric: tabular-nums; }
 .btn-setup {
-  font-size: 20px; font-weight: 900; letter-spacing: 1px;
-  background: var(--amber); color: #000; border: 3px solid var(--amber2); border-radius: 0;
-  padding: 10px 18px; box-shadow: none;
+  font-size: 14px; font-weight: 800; letter-spacing: 1px;
+  background: #000; color: #ff9900; border: 1px solid #ff9900; border-radius: 0;
+  padding: 8px 12px; box-shadow: none;
 }
-.btn-setup:hover { background: var(--amber2); }
+.btn-setup:hover { background: #ff9900; color: #000; }
 
 /* ---------- ticker tape ---------- */
 .tape {
-  display: flex; align-items: stretch; background: #000; border-bottom: 3px solid var(--amber);
-  overflow: hidden; height: 64px;
+  display: flex; align-items: stretch; background: #000; border-bottom: 1px solid #333333;
+  overflow: hidden; height: 40px;
 }
 .tape-label {
   flex: 0 0 auto; display: flex; align-items: center; padding: 0 18px;
-  background: var(--amber); color: #000; font-weight: 900; font-size: 22px; letter-spacing: 2px; z-index: 2;
+  background: #ff9900; color: #000; font-weight: 800; font-size: 13px; letter-spacing: 2px; z-index: 2;
 }
 .tape-viewport { flex: 1; overflow: hidden; position: relative; }
 .tape-track {
@@ -103,15 +103,15 @@ a { color: var(--amber2); }
 
 /* ---------- status strip ---------- */
 .status-strip {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px;
-  padding: 12px 22px; background: var(--panel); border-bottom: 2px solid var(--line);
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+  padding: 8px 16px; background: #000; border-bottom: 1px solid #333333;
 }
 .stat {
   background: var(--panel2); border: 2px solid var(--line); border-left: 8px solid var(--amber);
   border-radius: 0; padding: 8px 14px; min-width: 0;
 }
 .stat .k { color: var(--dim); font-size: 15px; letter-spacing: 2px; text-transform: uppercase; font-weight: 700; }
-.stat .v { font-size: 34px; font-weight: 900; color: var(--amber2); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .v { font-size: 22px; font-weight: 800; color: #f2f2f2; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat.market { min-width: 270px; grid-column: span 1; }
 .stat select {
   width: 100%; font-size: 18px; font-weight: 800; background: #000; color: var(--amber2);
@@ -176,8 +176,8 @@ a { color: var(--amber2); }
 table.market { width: 100%; border-collapse: collapse; font-size: 18px; }
 .iname { font-size: 20px; }
 table.market th {
-  position: sticky; top: 0; z-index: 1; text-align: right; color: #000; background: var(--amber);
-  padding: 10px 7px; font-size: 17px; letter-spacing: 1px; cursor: pointer; user-select: none; white-space: nowrap;
+  position: sticky; top: 0; z-index: 1; text-align: right; color: #000; background: #ff9900;
+  padding: 7px 8px; font-size: 12px; letter-spacing: 1px; cursor: pointer; user-select: none; white-space: nowrap;
 }
 table.market th:hover { background: var(--amber2); }
 table.market th .arrow { font-size: 13px; margin-left: 4px; }
@@ -186,7 +186,7 @@ table.market td { padding: 8px 7px; text-align: right; border-bottom: 1px solid 
 table.market tbody tr { cursor: pointer; }
 table.market tbody tr:nth-child(even) td { background: #050505; }
 table.market tbody tr:hover td { background: #141414; }
-table.market tbody tr.sel td { background: #1a1400; box-shadow: none; }
+table.market tbody tr.sel td { background: #1a1400; box-shadow: inset 3px 0 0 #ff9900; }
 table.market tbody tr.flash-up td { animation: fu 1.4s; }
 table.market tbody tr.flash-down td { animation: fd 1.4s; }
 @keyframes fu { 0% { background: rgba(0, 255, 133, .5); } 100% { background: transparent; } }
@@ -420,8 +420,8 @@ footer .blizzard { color: #b9c7d4; }
   <span id="conn" class="live-badge wait"><span class="dot"></span>CONNECTING</span>
   <div class="spacer"></div>
   <div class="clock" id="clock">--:--:--</div>
-  <button id="alertsBtn" class="btn-setup btn-alt" type="button">🔔 DISCORD ALERTS</button>
-  <button id="setupBtn" class="btn-setup" type="button">⬇ GET ADDON &amp; UPLOADER</button>
+  <button id="alertsBtn" class="btn-setup btn-alt" type="button">ALERTS</button>
+  <button id="setupBtn" class="btn-setup" type="button">GET THE ADDON</button>
 </header>
 
 <section class="tape" aria-label="Live ticker tape">
