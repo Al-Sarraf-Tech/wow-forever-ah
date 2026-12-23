@@ -4,7 +4,7 @@
 #   ./scripts/ci-local.sh                                   # on a machine with the tools installed
 #   docker compose -f docker-compose.ci.yml run --rm ci     # inside the all-in-one CI image
 #
-# Steps: pytest -> dashboard JS syntax -> shellcheck -> Rust fmt/clippy/test -> packaging dry-run.
+# Steps: ruff, pytest, dashboard JS, shellcheck, rust, packaging.
 # Fails fast: the first failing step stops the run with a non-zero exit code.
 set -euo pipefail
 
@@ -12,7 +12,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 step=0
-total=5
+total=6
 header() {
   step=$((step + 1))
   printf '\n=== [%d/%d] %s ===\n' "$step" "$total" "$1"
@@ -31,6 +31,17 @@ if [[ -z "${PYTHON:-}" && -x "$ROOT/.venv/bin/python" ]] \
   PYTHON="$ROOT/.venv/bin/python"
 fi
 PYTHON="${PYTHON:-python3}"
+
+header "Ruff (ruff check server companion tests)"
+if command -v ruff >/dev/null 2>&1; then
+  ruff check server companion tests
+else
+  if ! "$PYTHON" -c "import ruff" >/dev/null 2>&1; then
+    echo "ERROR: ruff is not installed" >&2
+    exit 1
+  fi
+  "$PYTHON" -m ruff check server companion tests
+fi
 
 header "Python tests (pytest -q tests/)"
 "$PYTHON" -c "import pytest" 2>/dev/null || { echo "ERROR: pytest is not installed for $PYTHON" >&2; exit 1; }

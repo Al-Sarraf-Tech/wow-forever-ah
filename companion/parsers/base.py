@@ -29,7 +29,7 @@ import pkgutil
 from pathlib import Path
 from typing import Any
 
-from .lua_parser import LuaTable, parse_saved_variables
+from .lua_parser import LuaTable
 
 PRIVATE_FILES = {"goonbergterminal.lua"}  # contains personal data; never read
 

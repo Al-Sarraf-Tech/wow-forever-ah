@@ -40,12 +40,12 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
 
 # Python dependencies: server runtime + test tooling
 COPY server/requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt pytest httpx \
+RUN pip install -r /tmp/requirements.txt pytest httpx ruff==0.15.5 \
     && rm -f /tmp/requirements.txt
 
 # Sanity check: every tool the CI script calls is present
 RUN git --version && shellcheck --version | head -2 && zip --version | head -2 \
-    && unzip -v | head -1 && jq --version && python -m pytest --version
+    && unzip -v | head -1 && jq --version && python -m pytest --version && ruff --version
 
 WORKDIR /workspace
 

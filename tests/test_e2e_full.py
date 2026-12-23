@@ -7,7 +7,6 @@ the network when AH_TEST_LIVE_PUBLIC=1 is set.
 """
 from __future__ import annotations
 
-import importlib
 import json
 import os
 import shutil

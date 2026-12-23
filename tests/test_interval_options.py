@@ -40,7 +40,7 @@ def srv(tmp_path_factory):
 
 
 def _tickers(lines):
-    return sum(1 for l in lines if l.startswith("event: ticker"))
+    return sum(1 for line in lines if line.startswith("event: ticker"))
 
 
 def _read_stream(base, interval, seconds):
@@ -50,7 +50,7 @@ def _read_stream(base, interval, seconds):
     head, _, body = p.stdout.partition("\n\n")  # text mode normalizes CRLF
     assert " 200" in head.splitlines()[0], head
     assert "text/event-stream" in head, head
-    return [l + "\n" for l in body.split("\n")]
+    return [line + "\n" for line in body.split("\n")]
 
 
 @pytest.mark.parametrize("iv", [5, 10, 45, 60, 1800, 3600, 14400, 86400])
@@ -78,7 +78,7 @@ def test_hourly_no_early_push_on_ingest(srv):
     th.join()
     lines = out["lines"]
     assert _tickers(lines) == 1, lines
-    assert sum(1 for l in lines if l.startswith(": keepalive")) >= 1, lines
+    assert sum(1 for line in lines if line.startswith(": keepalive")) >= 1, lines
 
 
 def test_dashboard_has_all_interval_options(srv):

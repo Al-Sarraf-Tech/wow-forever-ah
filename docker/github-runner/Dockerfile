@@ -48,7 +48,7 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
 
 # Python tooling for tests and security scans
 COPY server/requirements.txt /tmp/requirements.txt
-RUN pip install -r /tmp/requirements.txt pytest httpx bandit pip-audit \
+RUN pip install -r /tmp/requirements.txt pytest httpx bandit pip-audit ruff==0.15.5 \
     && rm -f /tmp/requirements.txt
 
 # gitleaks (secret scanning) and the Docker CLI + Buildx plugin (for the docker-build job)

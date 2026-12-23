@@ -63,8 +63,8 @@ def lua_str(b: bytes) -> str:
     return "".join(out)
 
 
-def rec(m, l=None, h=None, a=None):
-    return {b"m": m, b"l": l if l is not None else [], b"h": h or {}, b"a": a or {}}
+def rec(m, low=None, h=None, a=None):
+    return {b"m": m, b"l": low if low is not None else [], b"h": h or {}, b"a": a or {}}
 
 
 def day(d):
