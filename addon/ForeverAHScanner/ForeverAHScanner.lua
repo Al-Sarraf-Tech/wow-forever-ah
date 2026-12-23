@@ -7,11 +7,12 @@
 -- No character names, gold, account ids or other personal data are ever written.
 
 local ADDON = "ForeverAHScanner"
-local VERSION = "1.2.0"
+local VERSION = "1.2.1"
 local FULL_SCAN_COOLDOWN = 15 * 60      -- Blizzard: one full ("getAll") scan per 15 minutes per account
 local PAGE_SIZE = 50
 local MAX_HISTORY = 120                  -- rolling history points kept per item
-local QUERY_TIMEOUT = 20                 -- seconds to wait for AUCTION_ITEM_LIST_UPDATE
+local QUERY_TIMEOUT = 20                 -- seconds to wait for a watchlist page
+local FULL_QUERY_TIMEOUT = 180           -- a full getAll scan on this client can take minutes
 local TICK = 0.25
 
 local resolveWatchNames, itemNameByID  -- forward declarations
@@ -189,11 +190,18 @@ local function readListings()
   if GetNumAuctionItems then
     n = GetNumAuctionItems("list") or 0
   end
-  for i = 1, n do
-    local name, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, _, itemId = GetAuctionItemInfo("list", i)
-    if (not itemId or itemId == 0) and GetAuctionItemLink then
-      local link = GetAuctionItemLink("list", i)
-      if link then itemId = tonumber(string.match(link, "item:(%d+)")) end
+  -- This client's full scan is 0-based (same as Auctionator). Index n is past the end.
+  for i = 0, n - 1 do
+    local okInfo, name, count, buyout, itemId = pcall(function()
+      local gotName, _, gotCount, _, _, _, _, _, _, gotBuyout, _, _, _, _, _, _, gotId = GetAuctionItemInfo("list", i)
+      return gotName, gotCount, gotBuyout, gotId
+    end)
+    if okInfo then
+    if (not itemId or itemId == 0) and type(GetAuctionItemLink) == "function" then
+      local okLink, link = pcall(GetAuctionItemLink, "list", i)
+      if okLink and type(link) == "string" then
+        itemId = tonumber(string.match(link, "item:(%d+)"))
+      end
     end
     count = tonumber(count) or 0
     buyout = tonumber(buyout) or 0
@@ -201,6 +209,7 @@ local function readListings()
       local list = byItem[itemId]
       if not list then list = { name = name, listings = {} }; byItem[itemId] = list end
       table.insert(list.listings, { unit = buyout / count, count = count })
+    end
     end
   end
   return byItem, n
@@ -280,14 +289,22 @@ local function fullCooldownLeft()
 end
 
 local function sendFull()
-  QueryAuctionItems("", nil, nil, 0, 0, 0, false, false, true)
+  if type(QueryAuctionItems) ~= "function" then error("QueryAuctionItems is not available") end
+  -- name, minLevel, maxLevel, page, usable, rarity, getAll, exactMatch, filterData
+  QueryAuctionItems("", nil, nil, 0, nil, nil, true, false, nil)
   db.lastFullScan = time()
   scan.waiting, scan.sentAt = true, GetTime()
 end
 
 local function sendPage(name, page, exact)
-  QueryAuctionItems(name or "", nil, nil, page or 0, 0, 0, false, exact and true or false, false)
+  if type(QueryAuctionItems) ~= "function" then return false end
+  local ok, err = pcall(QueryAuctionItems, name or "", nil, nil, page or 0, nil, nil, false, exact and true or false, nil)
+  if not ok then
+    msg("Query failed: " .. tostring(err))
+    return false
+  end
   scan.waiting, scan.sentAt = true, GetTime()
+  return true
 end
 
 -- mode "auto" waits quietly until the house can take a full query.
@@ -317,7 +334,12 @@ local function startFull(mode)
   scan.active, scan.mode, scan.results, scan.started = true, "full", {}, time()
   scan.wantFull = false
   msg("Starting full Auction House scan...")
-  sendFull()
+  local sent, err = pcall(sendFull)
+  if not sent then
+    scan.active = false
+    msg("Full scan failed: " .. tostring(err))
+    return "wait"
+  end
   return "started"
 end
 
@@ -362,6 +384,10 @@ local function onResults()
   local byItem, n = readListings()
   mergeResults(byItem)
   if scan.mode == "full" then
+    if n == 0 then
+      scan.waiting = true
+      return
+    end
     finishScan("done")
     return
   end
@@ -389,7 +415,8 @@ ticker:SetScript("OnUpdate", function(_, elapsed)
   acc = 0
   if not ahOpen then abortScan("Auction House closed"); return end
   if scan.waiting then
-    if GetTime() - scan.sentAt > QUERY_TIMEOUT then
+    local limit = scan.mode == "full" and FULL_QUERY_TIMEOUT or QUERY_TIMEOUT
+    if GetTime() - scan.sentAt > limit then
       scan.waiting = false
       if scan.mode == "full" then abortScan("timeout") else
         if scan.current then scan.watchDone = (scan.watchDone or 0) + 1 end
@@ -761,7 +788,7 @@ local function parseItemArg(text)
   if not name or name == "" then
     name = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     name = name:gsub("^%s+", ""):gsub("%s+$", "")
-    if name == "" or string.find(name, "|", 1, true) then name = nil end
+    if name == "" or string.find(name, "|", 1, true) or string.match(name, "^item:%d+$") then name = nil end
   end
   if not id then
     local numeric = name or text
