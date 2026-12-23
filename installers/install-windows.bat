@@ -10,6 +10,7 @@ REM   --server URL     server URL saved in companion.json (default https://forev
 REM   --token KEY      optional ingest API key saved in companion.json
 REM   --skip-addon     do not install the addon
 REM   --no-launch      install and configure only, do not start the companion
+REM Uninstall: installers\uninstall-windows.bat --yes --wow "PATH"
 REM   --yes            never prompt; use detected values and defaults
 setlocal EnableExtensions EnableDelayedExpansion
 title Forever AH Installer

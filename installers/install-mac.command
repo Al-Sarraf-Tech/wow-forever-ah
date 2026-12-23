@@ -12,6 +12,7 @@
 #   --no-launch       install and configure only, do not start the companion
 #   -y, --yes         never prompt; use detected values and defaults
 #   -h, --help        show this help
+# Uninstall: ./installers/uninstall-mac.command --yes --wow PATH
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
