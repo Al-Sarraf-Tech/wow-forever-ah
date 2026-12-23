@@ -7,7 +7,7 @@
 -- No character names, gold, account ids or other personal data are ever written.
 
 local ADDON = "ForeverAHScanner"
-local VERSION = "1.1.0"
+local VERSION = "1.2.0"
 local FULL_SCAN_COOLDOWN = 15 * 60      -- Blizzard: one full ("getAll") scan per 15 minutes per account
 local PAGE_SIZE = 50
 local MAX_HISTORY = 120                  -- rolling history points kept per item
@@ -41,19 +41,24 @@ end
 -- Database
 --------------------------------------------------------------------------------
 local db
+local neutralOverride = false
 
 local function initDB()
   if type(ForeverAHScannerDB) ~= "table" then ForeverAHScannerDB = {} end
   db = ForeverAHScannerDB
-  db.v = 1
+  local prev = db.v or 0
   db.built = db.built or 0
   if type(db.realms) ~= "table" then db.realms = {} end
   if type(db.watchlist) ~= "table" then db.watchlist = {} end
   if type(db.settings) ~= "table" then db.settings = {} end
   if db.settings.autoWatchOnOpen == nil then db.settings.autoWatchOnOpen = false end
-  if db.settings.autoFullOnOpen == nil then db.settings.autoFullOnOpen = false end
+  -- Opening the Auction House starts a full scan. v1 stored this as off and had no command for it.
+  if db.settings.autoFullOnOpen == nil or prev < 2 then db.settings.autoFullOnOpen = true end
   if db.settings.guildSync == nil then db.settings.guildSync = true end
+  if db.settings.neutral == nil then db.settings.neutral = false end
+  neutralOverride = db.settings.neutral and true or false
   db.lastFullScan = db.lastFullScan or 0
+  db.v = 2
 end
 
 --------------------------------------------------------------------------------
@@ -91,7 +96,6 @@ local RAID_PRESET = {
 -- Market key: "<region> <ruleset> - <faction>"
 --------------------------------------------------------------------------------
 local REGIONS = { [1] = "US", [2] = "KR", [3] = "EU", [4] = "TW", [5] = "CN" }
-local neutralOverride = false
 
 local function regionName()
   local ok, r = pcall(function() return GetCurrentRegion and GetCurrentRegion() end)
@@ -286,19 +290,35 @@ local function sendPage(name, page, exact)
   scan.waiting, scan.sentAt = true, GetTime()
 end
 
-local function startFull()
-  if scan.active then msg("A scan is already running."); return end
-  if not ahOpen then msg("Open the Auction House first."); return end
+-- mode "auto" waits quietly until the house can take a full query.
+-- returns "started", "cooldown", "wait", "busy", or "closed".
+local function startFull(mode)
+  local auto = mode == "auto"
+  if scan.active then
+    if not auto then msg("A scan is already running.") end
+    return "busy"
+  end
+  if not ahOpen then
+    if not auto then msg("Open the Auction House first.") end
+    return "closed"
+  end
   local left = fullCooldownLeft()
   if left > 0 then
-    msg("Full scan is on cooldown for " .. fmtDuration(left) .. ". Use /fah watch for watchlist scans.")
-    return
+    if not auto then
+      msg("Full scan is on cooldown for " .. fmtDuration(left) .. ". Use /fah watch for watchlist scans.")
+    end
+    return "cooldown"
   end
   local ok = canQuery(true)
-  if not ok then msg("The server is not ready for a full scan yet; try again in a moment."); return end
+  if not ok then
+    if not auto then msg("The server is not ready for a full scan yet; try again in a moment.") end
+    return "wait"
+  end
   scan.active, scan.mode, scan.results, scan.started = true, "full", {}, time()
+  scan.wantFull = false
   msg("Starting full Auction House scan...")
   sendFull()
+  return "started"
 end
 
 local function watchlistNames()
@@ -731,44 +751,90 @@ function entryName(entry)
   return tostring(entry)
 end
 
-local function addWatch(text)
+-- Shift-click link, numeric id, or a plain name.
+-- Link shape: |cffffffff|Hitem:12345:...|h[Name]|h|r
+local function parseItemArg(text)
   text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
-  if text == "" then msg("Usage: /fah add <item name or item id>"); return end
-  local id = tonumber(text)
-  local entry
-  if id then
-    entry = { id = id, name = itemNameByID(id) }
-  else
-    entry = { name = text }
+  if text == "" then return nil, nil end
+  local id = tonumber(string.match(text, "item:(%d+)"))
+  local name = string.match(text, "%[(.-)%]")
+  if not name or name == "" then
+    name = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or string.find(name, "|", 1, true) then name = nil end
   end
+  if not id then
+    local numeric = name or text
+    if string.match(numeric, "^%d+$") then
+      id = tonumber(numeric)
+      name = nil
+    end
+  end
+  return id, name
+end
+
+local function watchMatch(entry, id, name)
+  local eid = nil
+  if type(entry) == "table" then eid = tonumber(entry.id)
+  elseif type(entry) == "string" then eid = tonumber(entry) end
+  if id and eid and eid == tonumber(id) then return true end
+  if name and name ~= "" then
+    local want = string.lower(name)
+    if type(entry) == "table" and type(entry.name) == "string" and string.lower(entry.name) == want then
+      return true
+    end
+    if string.lower(entryName(entry)) == want then return true end
+  end
+  if id and string.lower(entryName(entry)) == tostring(id) then return true end
+  return false
+end
+
+local function addWatch(text)
+  local id, name = parseItemArg(text)
+  if not id and (not name or name == "") then
+    msg("Usage: /fah add <item name, item id, or item link>")
+    return
+  end
+  local storedName = name
+  if id and (not storedName or storedName == "") then storedName = itemNameByID(id) end
+  local entry = id and { id = id, name = storedName } or { name = name }
   for _, e in ipairs(db.watchlist) do
-    if string.lower(entryName(e)) == string.lower(entryName(entry)) then msg("Already on watchlist: " .. entryName(e)); return end
+    if watchMatch(e, entry.id, entry.name) then
+      msg("Already on watchlist: " .. entryName(e))
+      return
+    end
   end
   table.insert(db.watchlist, entry)
   msg("Added to watchlist: " .. entryName(entry) .. (id and not entry.name and " (name unknown yet; open AH or cache the item)" or ""))
 end
 
 local function removeWatch(text)
-  text = string.lower((text or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+  local id, name = parseItemArg(text)
+  if not id and (not name or name == "") then
+    msg("Usage: /fah remove <item name, item id, or item link>")
+    return
+  end
   for i, e in ipairs(db.watchlist) do
-    local nm = string.lower(entryName(e))
-    local id = type(e) == "table" and e.id and tostring(e.id) or nil
-    if nm == text or id == text then
+    if watchMatch(e, id, name) then
       table.remove(db.watchlist, i)
       msg("Removed from watchlist: " .. entryName(e))
       return
     end
   end
-  msg("Not on watchlist: " .. text)
+  msg("Not on watchlist: " .. (name or tostring(id)))
 end
 
 local function listWatch()
-  if #db.watchlist == 0 then msg("Watchlist is empty."); return end
-  msg("Watchlist (" .. #db.watchlist .. "):")
-  for i, e in ipairs(db.watchlist) do
+  local n = #db.watchlist
+  if n == 0 then msg("Watchlist is empty."); return end
+  msg("Watchlist (" .. n .. "):")
+  local shown = math.min(15, n)
+  for i = 1, shown do
+    local e = db.watchlist[i]
     local extra = type(e) == "table" and e.id and (" [id " .. e.id .. "]") or ""
     msg("  " .. i .. ". " .. entryName(e) .. extra)
   end
+  if n > shown then msg("and " .. (n - shown) .. " more") end
 end
 
 local function status()
@@ -807,48 +873,91 @@ local function help()
   msg("commands:")
   msg("  /fah scan            - full Auction House scan (15 min cooldown)")
   msg("  /fah watch           - scan every item on the watchlist (targeted queries)")
-  msg("  /fah add <item>      - add an item name or id to the watchlist")
-  msg("  /fah remove <item>   - remove an item from the watchlist")
-  msg("  /fah list            - show the watchlist")
+  msg("  /fah add <item>      - add a name, id, or shift-click item link")
+  msg("  /fah remove <item>   - remove by name, id, or shift-click link")
+  msg("  /fah list            - show the watchlist (ids included)")
   msg("  /fah status          - show market, cooldown and data status")
   msg("  /fah clear           - delete saved price data")
-  msg("  /fah neutral on|off  - mark the current AH as the Neutral AH")
-  msg("  /fah ruleset <name>  - override ruleset in the market key (e.g. PvP)")
-  msg("  /fah auto on|off     - auto watchlist scan when the AH opens")
+  msg("  /fah neutral [on|off] - show or set Neutral AH mode (saved)")
+  msg("  /fah ruleset [name]  - set or clear the ruleset in the market key")
+  msg("  /fah auto on|off     - full scan when the Auction House opens (default on)")
+  msg("  /fah auto watch on|off - watchlist scan when the Auction House opens")
   msg("  /fah preset          - add the WoW Forever Phase 1 raid watchlist preset")
-  msg("  /fah sync on|off     - guild price sharing over the guild addon channel")
+  msg("  /fah sync [on|off]   - show or set guild price sharing")
+  msg("  aliases: help ?, full, ls, st, rm, rem, del, delete, raid")
 end
 
 SLASH_FOREVERAHSCANNER1 = "/fah"
 SLASH_FOREVERAHSCANNER2 = "/foreverah"
 SlashCmdList["FOREVERAHSCANNER"] = function(input)
-  input = input or ""
-  local cmd, rest = string.match(input, "^%s*(%S*)%s*(.-)%s*$")
-  cmd = string.lower(cmd or "")
-  if cmd == "scan" then startFull()
-  elseif cmd == "watch" then startWatch()
-  elseif cmd == "add" then addWatch(rest)
-  elseif cmd == "remove" or cmd == "rem" or cmd == "delete" then removeWatch(rest)
-  elseif cmd == "list" then listWatch()
-  elseif cmd == "status" then status()
-  elseif cmd == "clear" then clearData()
-  elseif cmd == "neutral" then
-    neutralOverride = string.lower(rest or "") ~= "off"
-    msg("Neutral AH mode: " .. (neutralOverride and "on" or "off") .. " (market: " .. marketKey() .. ")")
-  elseif cmd == "ruleset" then
-    db.settings.ruleset = (rest ~= "" and rest) or nil
-    msg("Market: " .. marketKey())
-  elseif cmd == "auto" then
-    db.settings.autoWatchOnOpen = string.lower(rest or "") == "on"
-    msg("Auto watchlist scan on AH open: " .. (db.settings.autoWatchOnOpen and "on" or "off"))
-  elseif cmd == "preset" or cmd == "raid" then
-    loadRaidPreset(false)
-  elseif cmd == "sync" then
-    local v = string.lower(rest or "")
-    if v == "on" then db.settings.guildSync = true
-    elseif v == "off" then db.settings.guildSync = false; sync.queue = {}; sync.replyAt = nil end
-    msg("Guild sync: " .. (syncEnabled() and "on" or "off") .. (inGuild() and "" or " (you are not in a guild)"))
-  else help() end
+  local ok, err = pcall(function()
+    if db == nil then
+      msg("Forever AH is still loading. Try again in a second.")
+      return
+    end
+    input = input or ""
+    local cmd, rest = string.match(input, "^%s*(%S*)%s*(.-)%s*$")
+    cmd = string.lower(cmd or "")
+    if cmd == "" or cmd == "help" or cmd == "?" then help()
+    elseif cmd == "scan" or cmd == "full" then startFull()
+    elseif cmd == "watch" then startWatch()
+    elseif cmd == "add" then addWatch(rest)
+    elseif cmd == "remove" or cmd == "rem" or cmd == "rm" or cmd == "del" or cmd == "delete" then removeWatch(rest)
+    elseif cmd == "list" or cmd == "ls" then listWatch()
+    elseif cmd == "status" or cmd == "st" then status()
+    elseif cmd == "clear" then clearData()
+    elseif cmd == "neutral" then
+      local v = string.lower(rest or "")
+      if v == "" then
+        msg("Neutral AH mode: " .. (neutralOverride and "on" or "off") .. " (market: " .. marketKey() .. ")")
+      elseif v == "on" or v == "off" then
+        neutralOverride = v == "on"
+        db.settings.neutral = neutralOverride
+        msg("Neutral AH mode: " .. (neutralOverride and "on" or "off") .. " (market: " .. marketKey() .. ")")
+      else
+        msg("Usage: /fah neutral [on|off]")
+      end
+    elseif cmd == "ruleset" then
+      if rest == "" then db.settings.ruleset = nil else db.settings.ruleset = rest end
+      msg("Market: " .. marketKey())
+    elseif cmd == "auto" then
+      local v = string.lower(rest or "")
+      if v == "" then
+        msg("Auto full scan when the Auction House opens: " .. (db.settings.autoFullOnOpen and "on" or "off"))
+        msg("Auto watchlist scan when the Auction House opens: " .. (db.settings.autoWatchOnOpen and "on" or "off"))
+      elseif v == "on" or v == "full" or v == "full on" then
+        db.settings.autoFullOnOpen = true
+        msg("Auto full scan when the Auction House opens: on")
+      elseif v == "off" or v == "full off" then
+        db.settings.autoFullOnOpen = false
+        scan.wantFull = false
+        msg("Auto full scan when the Auction House opens: off")
+      elseif v == "watch" or v == "watch on" then
+        db.settings.autoWatchOnOpen = true
+        msg("Auto watchlist scan when the Auction House opens: on")
+      elseif v == "watch off" then
+        db.settings.autoWatchOnOpen = false
+        msg("Auto watchlist scan when the Auction House opens: off")
+      else
+        msg("Use /fah auto on, /fah auto off, or /fah auto watch on|off")
+      end
+    elseif cmd == "preset" or cmd == "raid" then
+      loadRaidPreset(false)
+    elseif cmd == "sync" then
+      local v = string.lower(rest or "")
+      if v == "" then
+        msg(string.format("Guild sync: %s | in guild: %s | queued: %d",
+          syncEnabled() and "on" or "off", tostring(inGuild()), #sync.queue))
+      elseif v == "on" or v == "off" then
+        if v == "on" then db.settings.guildSync = true
+        else db.settings.guildSync = false; sync.queue = {}; sync.replyAt = nil end
+        msg("Guild sync: " .. (syncEnabled() and "on" or "off") .. (inGuild() and "" or " (you are not in a guild)"))
+      else
+        msg("Usage: /fah sync [on|off]")
+      end
+    else help() end
+  end)
+  if not ok then msg(err) end
 end
 
 --------------------------------------------------------------------------------
@@ -865,15 +974,29 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if arg1 == ADDON then
       initDB()
       registerSync()
-      msg("loaded. /fah for commands. Prices only; no personal data is saved.")
+      msg("loaded. Opening the Auction House starts a full scan. /fah for commands.")
+      local shown = (AuctionFrame and AuctionFrame:IsShown()) or (AuctionHouseFrame and AuctionHouseFrame:IsShown())
+      if shown then
+        ahOpen = true
+        showBar()
+        if db.settings.autoFullOnOpen and not scan.active then scan.wantFull = true end
+      end
     end
   elseif event == "AUCTION_HOUSE_SHOW" then
     ahOpen = true
     showBar()
     syncRequest()
-    if db and db.settings.autoWatchOnOpen and not scan.active then startWatch() end
+    if db and not scan.active then
+      if db.settings.autoFullOnOpen then
+        scan.wantFull = true
+        scan.fullWait = 0
+      elseif db.settings.autoWatchOnOpen then
+        startWatch()
+      end
+    end
   elseif event == "AUCTION_HOUSE_CLOSED" then
     ahOpen = false
+    scan.wantFull = false
     hideBar()
     if scan.active then abortScan("Auction House closed") end
   elseif event == "AUCTION_ITEM_LIST_UPDATE" then
@@ -892,5 +1015,20 @@ uiTicker:SetScript("OnUpdate", function(_, elapsed)
   if uiAcc < TICK then return end
   uiAcc = 0
   syncPump()
+  if scan.wantFull and ahOpen and not scan.active then
+    local result = startFull("auto")
+    if result == "wait" then
+      scan.fullWait = (scan.fullWait or 0) + TICK
+      if scan.fullWait > 8 then
+        scan.wantFull = false
+        msg("The Auction House is not accepting a full scan yet. Another addon may be using the 15 minute query. Open the house again after that finishes.")
+      end
+    elseif result == "cooldown" then
+      scan.wantFull = false
+      msg("Auction House open. Next full scan in " .. fmtDuration(fullCooldownLeft()) .. ".")
+    else
+      scan.wantFull = false
+    end
+  end
   if ahOpen then updateBar() end
 end)
