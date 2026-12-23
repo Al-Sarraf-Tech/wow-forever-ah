@@ -39,7 +39,7 @@ jobs:
     runs-on: [self-hosted, linux, wow-forever-ah]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -71,7 +71,7 @@ jobs:
     runs-on: [self-hosted, linux, wow-forever-ah]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Full report (all severities) is printed; the job fails on HIGH severity findings.
       # Known MEDIUM findings are pattern warnings (urllib urlopen scheme checks, SQL built
@@ -86,7 +86,7 @@ jobs:
     runs-on: [self-hosted, linux, wow-forever-ah]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: pip-audit
         run: |
@@ -102,7 +102,7 @@ jobs:
     runs-on: [self-hosted, linux, wow-forever-ah]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: cargo audit
         run: |
