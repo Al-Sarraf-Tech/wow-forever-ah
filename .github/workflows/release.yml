@@ -12,6 +12,11 @@
 #   forever-ah-companion-macos-x64.tar.gz      Intel Mac
 #   forever-ah-companion-linux-x64.tar.gz
 #   SHA256SUMS.txt
+#   sbom.spdx.json                               SPDX SBOM of the repository
+#
+# Every release archive, SHA256SUMS.txt and sbom.spdx.json gets a GitHub build provenance
+# attestation. Verify a download with:
+#   gh attestation verify <file> --repo <owner>/wow-forever-ah
 name: Release
 
 on:
@@ -165,11 +170,24 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Generate SHA256SUMS.txt
         working-directory: dist
@@ -211,3 +229,14 @@ jobs:
             dist/forever-ah-companion-macos-x64.tar.gz
             dist/forever-ah-companion-linux-x64.tar.gz
             dist/SHA256SUMS.txt
+            dist/sbom.spdx.json
+
+      - name: Attest build provenance
+        if: steps.tag.outputs.tag != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/sbom.spdx.json

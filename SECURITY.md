@@ -145,3 +145,20 @@ Bandit reports some MEDIUM/LOW pattern warnings that were reviewed and are not e
 ## Self-hosted runner safety
 
 CI and Security workflows run on a self-hosted runner and trigger only on `push` to `main`, schedules and manual runs. They do **not** run on `pull_request`, so code from untrusted forks is never executed on the runner host. Release builds use GitHub-hosted runners.
+
+## Release integrity: checksums, SBOM and provenance
+
+Every GitHub Release (built by [`.github/workflows/release.yml`](.github/workflows/release.yml) on GitHub-hosted runners) includes:
+
+- `SHA256SUMS.txt`: SHA-256 checksums of every release file.
+- `sbom.spdx.json`: an SPDX software bill of materials of the repository, generated with `anchore/sbom-action`.
+- GitHub build provenance attestations for every release archive, `SHA256SUMS.txt` and `sbom.spdx.json`, created with `actions/attest-build-provenance`. They tie each file to the workflow, commit and repository that built it.
+
+Verify a download:
+
+```
+sha256sum -c SHA256SUMS.txt --ignore-missing
+gh attestation verify forever-ah-companion-linux-x64.tar.gz --repo jalsarraf0/wow-forever-ah
+```
+
+Use `--repo Al-Sarraf-Tech/wow-forever-ah` for files downloaded from the organization repository.
