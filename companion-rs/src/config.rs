@@ -268,13 +268,26 @@ fn list_dirs(p: &Path) -> Vec<PathBuf> {
 /// Expand a path pattern whose components may be \`*\` (single path segment).
 fn glob_dirs(pattern: &Path) -> Vec<PathBuf> {
     let mut current = vec![PathBuf::new()];
-    let mut rooted = false;
+    let mut saw_prefix = false;
     for comp in pattern.components() {
         use std::path::Component::*;
         match comp {
-            RootDir | Prefix(_) => {
+            Prefix(_) => {
                 current = vec![PathBuf::from(comp.as_os_str())];
-                rooted = true;
+                saw_prefix = true;
+            }
+            RootDir => {
+                if saw_prefix {
+                    // `C:` then `\` must stay `C:\`. Replacing the prefix with `\`
+                    // drops the drive and the search misses every Windows folder.
+                    for base in &mut current {
+                        let mut text = base.as_os_str().to_os_string();
+                        text.push(std::path::MAIN_SEPARATOR.to_string());
+                        *base = PathBuf::from(text);
+                    }
+                } else {
+                    current = vec![PathBuf::from(comp.as_os_str())];
+                }
             }
             Normal(c) if c == "*" => {
                 let mut next = Vec::new();
@@ -295,7 +308,6 @@ fn glob_dirs(pattern: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    let _ = rooted;
     current.into_iter().filter(|p| p.is_dir()).collect()
 }
 
