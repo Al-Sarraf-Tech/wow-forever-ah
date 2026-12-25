@@ -2,7 +2,6 @@
 //! `{server}/api/v1/ingest` with the `X-API-Key` header.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -370,14 +369,6 @@ impl std::fmt::Display for UploadError {
     }
 }
 
-fn gzip_bytes(body: &str) -> Vec<u8> {
-    use flate2::write::GzEncoder;
-    use flate2::Compression;
-    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
-    enc.write_all(body.as_bytes()).expect("gzip write");
-    enc.finish().unwrap_or_else(|_| body.as_bytes().to_vec())
-}
-
 fn send_ingest(
     url: &str,
     bytes: &[u8],
@@ -425,16 +416,9 @@ pub fn post_ingest(
     timeout: Duration,
 ) -> Result<String, UploadError> {
     let url = format!("{}/api/v1/ingest", server.trim_end_matches('/'));
-    let gz = gzip_bytes(body);
-    match send_ingest(&url, &gz, Some("gzip"), api_key, timeout) {
-        // An older server that does not gunzip answers 400 or 415. Send plain JSON once.
-        Err(UploadError::Permanent(m))
-            if m.starts_with("HTTP 400") || m.starts_with("HTTP 415") =>
-        {
-            send_ingest(&url, body.as_bytes(), None, api_key, timeout)
-        }
-        other => other,
-    }
+    // Plain JSON. The public proxy drops Content-Encoding and would leave the
+    // server looking at gzip bytes. Splitting the scan keeps each body small.
+    send_ingest(&url, body.as_bytes(), None, api_key, timeout)
 }
 
 /// POST with up to `attempts` tries and exponential backoff for transient errors.

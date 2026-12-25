@@ -236,7 +236,7 @@ async def ingest(request: Request, authorization: Optional[str] = Header(None), 
     body = decode_ingest_body(request, await request.body())
     try:
         payload = json.loads(body or b"{}")
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         raise HTTPException(status_code=400, detail="invalid JSON")
     snaps = payload if isinstance(payload, list) else [payload]
     if not snaps:

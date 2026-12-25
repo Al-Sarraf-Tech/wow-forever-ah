@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import gzip
 import hashlib
 import json
 import os
@@ -319,14 +318,9 @@ def _send(server: str, data: bytes, token: str | None, timeout: float, encoding:
 
 def post(server: str, payload: dict, token: str | None, timeout: float = 30) -> dict:
     raw = json.dumps(payload, separators=(",", ":")).encode()
-    gz = gzip.compress(raw, compresslevel=6)
-    try:
-        return _send(server, gz, token, timeout, "gzip")
-    except urllib.error.HTTPError as e:
-        # An older server that does not gunzip answers 400 or 415. Send plain JSON once.
-        if e.code in (400, 415):
-            return _send(server, raw, token, timeout, None)
-        raise
+    # Plain JSON. The public proxy drops Content-Encoding, so a gzip body
+    # arrives as compressed bytes and the server cannot read it.
+    return _send(server, raw, token, timeout, None)
 
 
 def check_health(server: str, timeout: float = 5) -> tuple[bool, str]:
