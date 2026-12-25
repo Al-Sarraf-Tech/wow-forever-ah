@@ -162,8 +162,13 @@
       state.markets = r.json.markets || [];
       var sel = $("marketSel");
       var names = state.markets.map(function (m) { return m.market; });
-      // Always offer the common WoW Forever markets even before data arrives.
-      ["US PvP - Horde", "US PvP - Alliance", "US PvP - Neutral AH"].forEach(function (m) { if (names.indexOf(m) < 0) names.push(m); });
+      // Every ruleset, even before a scan arrives. The house cut does not change between them.
+      ["Normal", "PvP", "Roleplay", "Roleplay PvP"].forEach(function (rs) {
+        ["Alliance", "Horde", "Neutral AH"].forEach(function (house) {
+          var n = "US " + rs + " - " + house;
+          if (names.indexOf(n) < 0) names.push(n);
+        });
+      });
       if (state.market && names.indexOf(state.market) < 0) names.push(state.market);
       sel.innerHTML = names.map(function (n) {
         var m = state.markets.filter(function (x) { return x.market === n; })[0];
@@ -356,6 +361,7 @@
       if (k === "name") return itemName(it).toLowerCase();
       if (k === "delta") return it.delta_pct === null || it.delta_pct === undefined ? (dir === 1 ? Infinity : -Infinity) : (state.tab === "movers" ? Math.abs(it.delta_pct) : it.delta_pct);
       if (k === "source") return String(it.source || "");
+      if (k === "keep") return afterCut(it.mkt, state.market);
       var v = it[k];
       return v === null || v === undefined ? -Infinity : v;
     };
@@ -382,7 +388,7 @@
     $("rowCount").textContent = rows.length + " shown / " + total + " matching / " + d.items.length + " loaded";
     $("empty").hidden = d.items.length > 0;
     if (d.items.length && !rows.length) {
-      body.innerHTML = '<tr><td class="l" colspan="8" style="color:var(--dim);padding:24px">No items match this view' +
+      body.innerHTML = '<tr><td class="l" colspan="9" style="color:var(--dim);padding:24px">No items match this view' +
         (state.tab === "movers" ? " (no price changes recorded yet)." : ".") + "</td></tr>";
       return;
     }
@@ -396,7 +402,7 @@
       return '<tr class="' + cls.trim() + '" data-key="' + esc(it.item_key) + '">' +
         '<td class="l"><span class="iname">' + (isWatched(it.item_key) ? '<span class="wstar">★</span>' : "") + esc(itemName(it)) +
         '</span><span class="iid">' + esc(it.item_id || it.item_key) + "</span></td>" +
-        "<td>" + money(it.min) + "</td><td>" + money(it.mkt) + "</td><td>" + num(it.qty) + "</td>" +
+        "<td>" + money(it.min) + "</td><td>" + money(it.mkt) + "</td><td>" + money(afterCut(it.mkt, d.market || state.market)) + "</td><td>" + num(it.qty) + "</td>" +
         '<td class="hide-sm col-cnt">' + num(it.cnt) + "</td>" +
         "<td>" + deltaHtml(it.delta_pct) + "</td>" +
         "<td>" + srcBadge(it.source) + "</td>" +
@@ -432,7 +438,7 @@
   }
   function renderMovers() {
     var srv = state.moversServer;
-    var drops = null, spikes = null, spreads = null, srcLabel = "client calc";
+    var drops = null, spikes = null, srcLabel = "client calc";
     if (srv) {
       drops = pickList(srv, ["drops", "snipes", "biggest_drops", "losers", "down"]);
       spikes = pickList(srv, ["spikes", "gainers", "biggest_spikes", "risers", "up"]);
@@ -441,8 +447,7 @@
         drops = drops || all.filter(function (m) { return m.delta < 0; }).sort(function (a, b) { return a.delta - b.delta; });
         spikes = spikes || all.filter(function (m) { return m.delta > 0; }).sort(function (a, b) { return b.delta - a.delta; });
       }
-      if (Array.isArray(srv.spreads)) spreads = srv.spreads;
-      if (drops || spikes || spreads) srcLabel = "server /api/v1/movers";
+      if (drops || spikes) srcLabel = "server /api/v1/movers";
     }
     var d = state.ticker;
     if ((!drops || !spikes) && d) {
@@ -459,25 +464,21 @@
     $("spikesList").innerHTML = spikes.length ? spikes.map(function (m) { return moverLi(m, deltaHtml(m.delta)); }).join("")
       : '<li class="mover-empty">No price spikes recorded yet.</li>';
 
-    // Spreads: faction AH vs Neutral AH
-    var spreadHtml = "", spreadSrc = "client calc";
-    if (spreads && spreads.length) {
-      spreadSrc = "server /api/v1/movers";
-      spreadHtml = spreads.slice(0, 6).map(function (s) {
-        var m = normMover(s);
-        var pct = s.spread_pct !== undefined ? s.spread_pct : m.delta;
-        var sub = esc(s.cheap_market || s.buy_market || "") + (s.cheap_market || s.buy_market ? " → " : "") + esc(s.dear_market || s.sell_market || s.other_market || "");
-        return moverLi(m, '<span class="delta" style="color:var(--cyan)">' + (pct === undefined || pct === null ? "—" : Number(pct).toFixed(1) + "%") + "</span>", sub);
-      }).join("");
-    } else {
-      var calc = computeSpreads().slice(0, 6);
-      spreadHtml = calc.map(function (s) {
-        return moverLi(s, '<span class="delta" style="color:var(--cyan)">' + s.spread_pct.toFixed(1) + "%</span>",
-          "buy " + esc(s.cheap_market) + " " + moneyText(s.cheap) + " → sell " + esc(s.dear_market) + " " + moneyText(s.dear));
-      }).join("");
-    }
+    // Spreads: faction vs neutral after the house cut (5% / 15%), never the raw listing.
+    var spreadHtml = "", spreadSrc = "after cut";
+    var calc = computeSpreads().slice(0, 6);
+    spreadHtml = calc.map(function (s) {
+      return moverLi(s, '<span class="delta" style="color:var(--cyan)">' + s.spread_pct.toFixed(1) + "%</span>",
+        "buy " + esc(s.cheap_market) + " " + moneyText(s.cheap) + " → sell " + esc(s.dear_market) + " " + moneyText(s.dear));
+    }).join("");
     $("spreadsSrc").textContent = spreadSrc;
     $("spreadsList").innerHTML = spreadHtml || '<li class="mover-empty">Need prices on a faction AH and the Neutral AH to compare spreads.</li>';
+  }
+  function ahCutPercent(market) { return /neutral/i.test(market || "") ? 15 : 5; }
+  function afterCut(copper, market) {
+    if (copper === null || copper === undefined || isNaN(copper)) return null;
+    var c = Math.round(Number(copper));
+    return c - Math.floor(c * ahCutPercent(market) / 100);
   }
   function moneyText(c) {
     if (c === null || c === undefined) return "—";
@@ -505,7 +506,7 @@
         if (fm.split(" - ")[0] !== region && names.length > 2) { /* still compare if region labels differ */ }
         (state.allTickers[fm].items || []).forEach(function (fi) {
           var ni = nIdx[fi.item_key]; if (!ni) return;
-          var a = priceOf(fi), b = priceOf(ni);
+          var a = afterCut(priceOf(fi), fm), b = afterCut(priceOf(ni), nm);
           if (!a || !b || a <= 0 || b <= 0) return;
           var cheap = Math.min(a, b), dear = Math.max(a, b);
           var pct = (dear - cheap) / cheap * 100;
@@ -557,6 +558,12 @@
     var ks = Object.keys(h);
     return ks.length ? h[ks[0]] : [];
   }
+  function historyMarketName() {
+    var h = (state.detail && state.detail.history) || {};
+    if (state.market && h[state.market]) return state.market;
+    var ks = Object.keys(h);
+    return ks.length ? ks[0] : (state.market || "");
+  }
 
   function renderChart() {
     var det = state.detail || { latest: [], history: {} };
@@ -566,6 +573,7 @@
     var cur = (det.latest || []).filter(function (l) { return l.market === state.market; })[0] || (det.latest || [])[0] || {};
     $("csMin").innerHTML = money(cur.min);
     $("csMkt").innerHTML = money(cur.mkt);
+    $("csKeep").innerHTML = money(afterCut(cur.mkt, cur.market || state.market));
     var qty = cur.qty;
     if (qty === null || qty === undefined) {
       var hh = historyForMarket();
@@ -583,7 +591,7 @@
     if (latest.length > 1) {
       cm.hidden = false;
       $("crossBody").innerHTML = latest.map(function (l) {
-        return "<tr><td>" + esc(l.market) + "</td><td>" + money(l.min) + "</td><td>" + money(l.mkt) + "</td><td>" + num(l.qty) + "</td></tr>";
+        return "<tr><td>" + esc(l.market) + "</td><td>" + money(l.min) + "</td><td>" + money(l.mkt) + "</td><td>" + money(afterCut(l.mkt, l.market)) + "</td><td>" + num(l.qty) + "</td></tr>";
       }).join("");
     } else cm.hidden = true;
 
@@ -593,6 +601,13 @@
   var chartPts = [];
   function drawChart(pts) {
     var svg = $("chart");
+    var cutMarket = historyMarketName();
+    pts = (pts || []).map(function (p) {
+      return {
+        t: p.t, min: p.min, mkt: p.mkt, qty: p.qty, cnt: p.cnt, source: p.source,
+        keep: afterCut(p.mkt, cutMarket)
+      };
+    });
     var W = svg.clientWidth || 440, H = svg.clientHeight || 340;
     svg.setAttribute("viewBox", "0 0 " + W + " " + H);
     chartPts = pts;
@@ -606,7 +621,11 @@
     var t0 = pts[0].t, t1 = pts[pts.length - 1].t;
     if (t1 === t0) { t0 -= 1800; t1 += 1800; }
     var vals = [];
-    pts.forEach(function (p) { if (p.min !== null && p.min !== undefined) vals.push(p.min); if (p.mkt !== null && p.mkt !== undefined) vals.push(p.mkt); });
+    pts.forEach(function (p) {
+      if (p.min !== null && p.min !== undefined) vals.push(p.min);
+      if (p.mkt !== null && p.mkt !== undefined) vals.push(p.mkt);
+      if (p.keep !== null && p.keep !== undefined) vals.push(p.keep);
+    });
     if (!vals.length) vals = [0, 1];
     var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
     if (hi === lo) { hi = lo + Math.max(1, lo * 0.1); lo = Math.max(0, lo - Math.max(1, lo * 0.1)); }
@@ -662,6 +681,7 @@
     if (area) out.push('<path d="' + area + " L" + last.toFixed(1) + " " + priceB + " L" + first.toFixed(1) + " " + priceB + ' Z" fill="rgba(255,176,0,.10)"/>');
     out.push(line("mkt", "#ffb000", 3));
     out.push(line("min", "#00ff85", 2.5, "6 4"));
+    out.push(line("keep", "#e0915a", 2, "2 3"));
     out.push('<line id="cross" x1="0" x2="0" y1="' + padT + '" y2="' + (H - padB) + '" stroke="#fff" stroke-opacity=".35" visibility="hidden"/>');
     out.push('<rect id="hoverZone" x="' + padL + '" y="0" width="' + (W - padL - padR) + '" height="' + H + '" fill="transparent"/>');
     svg.innerHTML = out.join("");
@@ -680,7 +700,8 @@
     if (cross) { cross.setAttribute("x1", g.X(best.t)); cross.setAttribute("x2", g.X(best.t)); cross.setAttribute("visibility", "visible"); }
     tip.hidden = false;
     tip.innerHTML = '<div style="color:var(--dim)">' + esc(new Date(best.t * 1000).toLocaleString()) + "</div>" +
-      '<div>min ' + money(best.min) + '</div><div>mkt ' + money(best.mkt) + '</div><div style="color:var(--cyan)">qty ' + num(best.qty) +
+      '<div>min ' + money(best.min) + '</div><div>mkt ' + money(best.mkt) + '</div><div>keep ' + money(best.keep) +
+      '</div><div style="color:var(--cyan)">qty ' + num(best.qty) +
       (best.cnt !== null && best.cnt !== undefined ? " · " + best.cnt + " auctions" : "") + "</div><div>" + srcBadge(best.source) + "</div>";
     var wrap = $("chartWrap").getBoundingClientRect();
     var left = cx + 14; if (left + tip.offsetWidth > wrap.width - 8) left = cx - tip.offsetWidth - 14;

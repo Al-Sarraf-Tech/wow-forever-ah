@@ -275,13 +275,34 @@ python -m pytest -q tests
 cd companion-rs && cargo test
 ```
 
+## The board
+
+Open https://auction.appnest.cc. The market list has every ruleset: Normal, PvP, Roleplay and Roleplay PvP, each with Alliance, Horde and the neutral house.
+
+**You keep** is the price after the auction house cut. Alliance and Horde take 5%. The neutral house takes 15%. The cut is the same on every ruleset. Spreads compare what a seller keeps, not the raw listing.
+
 ## Support
 
-WoW Forever AH is free and open source, and every feature stays that way. If it is useful to you and you want to support its upkeep, you can sponsor the project on [GitHub Sponsors](https://github.com/sponsors/jalsarraf0). Support is entirely voluntary.
+The project is free. If it helps you, a tip is welcome and never required.
 
-- Bitcoin (BTC): `bc1q0n37yep409t7jcqxzqxpk8hqtggqvuwks0rp34`
-- Ethereum / Base / Polygon / Arbitrum (EVM): `0xdc0c587e811330C11e3E80caaB1961FA85Cadd81`
-- Litecoin (LTC): `ltc1q0hmj8u4njnqu5q92jlwpcjcefv2wgf8kjj04e5`
+Mail gold in game to **Aludra Vashai** on PvP.
+
+These are the receive addresses on the author's Ledger:
+
+| Coin | Address |
+|---|---|
+| Bitcoin | `bc1qzg99rp7pz9t38z82e8xzwf0762l25uwffw7478` |
+| Ethereum, Base, Polygon, Arbitrum, BSC, Avalanche, Cronos | `0xdc0c587e811330C11e3E80caaB1961FA85Cadd81` |
+| Litecoin | `ltc1q5mme730eyw9lrsjfclwafmvz76tv0n3vn5h6xn` |
+| Dogecoin | `DHyYBJGpKVp7Frjw1FeCahSaCZ2coEmtG9` |
+| Bitcoin Cash | `qr0uvrcu68a42d8egmd86kgrzwqw56a92ulru43ver` |
+| Solana | `HrCsFqbJddT3Wo5tz8h68d6Y8WQpNppMLGZFizLxxRrt` |
+| XRP | `rUyRSXTFNfC8mHtxNMA2MRy7MPWHf5gSWm` |
+| Tron | `TDEB8UneK7TYhopQz7aiaR9Ey13fzSYjiC` |
+| Stellar | `GDQBKTQTXPIXFQM37ZZY2Z3COMTWPOLC5C7OBRA7WT5SRMMJQBWTFLTG` |
+| Algorand | `IUZJ6VN4EC4KDTQYYKXDIZPCWE3SBC3CWNW2HDL6PKQQQ2EGUSWFD2GXKU` |
+
+You can also sponsor the project on [GitHub Sponsors](https://github.com/sponsors/jalsarraf0).
 
 ## License
 

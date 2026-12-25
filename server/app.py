@@ -10,6 +10,7 @@ Wiring (v1.1):
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import json
 import logging
@@ -18,6 +19,7 @@ import re
 import secrets
 import sys
 import time
+from io import BytesIO
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -55,7 +57,7 @@ RateLimitExceeded = _auth.RateLimitExceeded
 client_ip = _auth.client_ip
 IngestError = _storage.IngestError
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 log = logging.getLogger("wow_forever_ah")
 
 TICKER_INTERVAL_SEC = max(5, min(60, int(os.environ.get("TICKER_INTERVAL_SEC", "10"))))
@@ -65,6 +67,7 @@ SSE_HOURLY_THRESHOLD_SEC = 3600
 SSE_KEEPALIVE_SEC = max(5, min(30, int(os.environ.get("SSE_KEEPALIVE_SEC", "25"))))
 CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()]
 MAX_INGEST_BYTES = int(os.environ.get("MAX_INGEST_BYTES", str(25 * 1024 * 1024)))
+MAX_GZIP_BYTES = int(os.environ.get("MAX_GZIP_BYTES", str(8 * 1024 * 1024)))
 
 SOURCES = {"forever_ah", "goonberg_share", "auctionator", "tsm", "blizzard_api", "public_bootstrap", "custom"}
 _storage.SOURCES = set(SOURCES)
@@ -165,6 +168,27 @@ def guard_write(request: Request, authorization: Optional[str], x_api_key: Optio
     return res
 
 
+def decode_ingest_body(request: Request, raw: bytes) -> bytes:
+    """Accept plain JSON or gzip. Decompressed size stays inside MAX_INGEST_BYTES."""
+    enc = (request.headers.get("content-encoding") or "").strip().lower()
+    if enc in ("", "identity"):
+        if len(raw) > MAX_INGEST_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+        return raw
+    if enc != "gzip":
+        raise HTTPException(status_code=415, detail="unsupported content encoding")
+    if len(raw) > MAX_GZIP_BYTES:
+        raise HTTPException(status_code=413, detail="compressed payload too large")
+    try:
+        with gzip.GzipFile(fileobj=BytesIO(raw)) as gz:
+            body = gz.read(MAX_INGEST_BYTES + 1)
+    except (OSError, EOFError, gzip.BadGzipFile):
+        raise HTTPException(status_code=400, detail="invalid gzip body")
+    if len(body) > MAX_INGEST_BYTES:
+        raise HTTPException(status_code=413, detail="payload too large")
+    return body
+
+
 # ---------------------------------------------------------------- health / meta
 @app.get("/health")
 def health():
@@ -209,9 +233,7 @@ async def enroll(request: Request):
 @app.post("/api/v1/ingest")
 async def ingest(request: Request, authorization: Optional[str] = Header(None), x_api_key: Optional[str] = Header(None)):
     guard_write(request, authorization, x_api_key)
-    body = await request.body()
-    if len(body) > MAX_INGEST_BYTES:
-        raise HTTPException(status_code=413, detail="payload too large")
+    body = decode_ingest_body(request, await request.body())
     try:
         payload = json.loads(body or b"{}")
     except json.JSONDecodeError:

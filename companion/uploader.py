@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import gzip
 import hashlib
 import json
 import os
@@ -42,7 +43,9 @@ VERSION = "1.1.0"
 WATCH_FILES = ("ForeverAHScanner.lua", "GoonbergShare.lua", "Auctionator.lua", "TradeSkillMaster.lua")
 STATE_DIR = Path(os.environ.get("FAH_STATE_DIR", Path.home() / ".forever-ah-uploader"))
 CONFIG_NAME = "companion.json"
-DEFAULT_SERVER = "http://127.0.0.1:8765"
+DEFAULT_SERVER = "https://auction.appnest.cc"
+# One POST stays small enough for the public proxy. Larger scans are split.
+UPLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_BACKOFF_SEC = 300.0
 
 _QUIET = False  # status panel active -> route log lines into the panel's event list
@@ -232,16 +235,98 @@ def stable_read(path: Path, tries: int = 5) -> bytes | None:
     return None
 
 
-def post(server: str, payload: dict, token: str | None, timeout: float = 30) -> dict:
+def _json_size(obj) -> int:
+    return len(json.dumps(obj, separators=(",", ":")).encode())
+
+
+def _trim_history(item: dict, budget: int) -> dict:
+    """Keep the newest history points if one item would not fit in a chunk."""
+    item = dict(item)
+    hist = item.get("h")
+    if not isinstance(hist, list):
+        return item
+    hist = list(hist)
+    while len(hist) > 1 and _json_size(item) > budget:
+        hist = hist[1:]
+        item["h"] = hist
+    return item
+
+
+def chunk_payload(payload: dict, file_hash: str, max_bytes: int = UPLOAD_CHUNK_BYTES) -> list[dict]:
+    """Split a snapshot into pieces the public site can accept. One small snapshot is unchanged."""
+    if _json_size(payload) <= max_bytes:
+        return [payload]
+    rows: list[tuple[str, str, str, dict]] = []
+    markets = payload.get("markets") or {}
+    if isinstance(markets, dict):
+        for market, body in markets.items():
+            if not isinstance(body, dict):
+                continue
+            for kind in ("items", "names"):
+                entries = body.get(kind) or {}
+                if not isinstance(entries, dict):
+                    continue
+                for key, item in entries.items():
+                    if isinstance(item, dict):
+                        rows.append((str(market), kind, str(key), _trim_history(item, max(4096, max_bytes // 2))))
+    if not rows:
+        return [payload]
+    buckets: list[list[tuple[str, str, str, dict]]] = []
+    cur: list[tuple[str, str, str, dict]] = []
+    cur_size = 0
+    for market, kind, key, item in rows:
+        size = _json_size({market: {kind: {key: item}}}) + 48
+        if cur and cur_size + size > max_bytes:
+            buckets.append(cur)
+            cur = []
+            cur_size = 0
+        cur.append((market, kind, key, item))
+        cur_size += size
+    if cur:
+        buckets.append(cur)
+    count = len(buckets)
+    out: list[dict] = []
+    for index, bucket in enumerate(buckets):
+        built: dict = {}
+        for market, kind, key, item in bucket:
+            built.setdefault(market, {}).setdefault(kind, {})[key] = item
+        snap_hash = file_hash if count == 1 else hashlib.sha256(f"{file_hash}:{index}:{count}".encode()).hexdigest()
+        piece = {
+            "source": payload.get("source"),
+            "contributor": payload.get("contributor"),
+            "built": payload.get("built"),
+            "snapshot_hash": snap_hash,
+            "markets": built,
+        }
+        if count > 1:
+            piece["chunk"] = {"index": index, "count": count, "of": file_hash[:128]}
+        out.append(piece)
+    return out
+
+
+def _send(server: str, data: bytes, token: str | None, timeout: float, encoding: str | None) -> dict:
     url = server.rstrip("/") + "/api/v1/ingest"
-    body = json.dumps(payload, separators=(",", ":")).encode()
-    req = urllib.request.Request(url, data=body, method="POST")
+    req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("User-Agent", f"forever-ah-uploader/{VERSION}")
+    if encoding:
+        req.add_header("Content-Encoding", encoding)
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode() or "{}")
+
+
+def post(server: str, payload: dict, token: str | None, timeout: float = 30) -> dict:
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    gz = gzip.compress(raw, compresslevel=6)
+    try:
+        return _send(server, gz, token, timeout, "gzip")
+    except urllib.error.HTTPError as e:
+        # An older server that does not gunzip answers 400 or 415. Send plain JSON once.
+        if e.code in (400, 415):
+            return _send(server, raw, token, timeout, None)
+        raise
 
 
 def check_health(server: str, timeout: float = 5) -> tuple[bool, str]:
@@ -420,18 +505,22 @@ def run_cycle(files: list[Path], args, state: dict, cid: str) -> tuple[int, bool
             "snapshot_hash": digest,
             "markets": snap["markets"],
         }
+        parts = chunk_payload(payload, digest)
         markets = ", ".join(snap["markets"].keys())
+        piece_note = f" in {len(parts)} parts" if len(parts) > 1 else ""
         if args.dry_run:
-            log(f"[dry-run] {f.name} ({parser.name}): {n} items across [{markets}] -> not uploaded")
+            log(f"[dry-run] {f.name} ({parser.name}): {n} items across [{markets}]{piece_note} -> not uploaded")
             if args.verbose:
-                print(json.dumps(payload, indent=1)[:4000])
+                print(json.dumps(parts[0], indent=1)[:4000])
             if STATUS:
                 STATUS.per_file[str(f)] = f"[dry-run] {n} items"
             uploaded += 1
             continue
         try:
-            res = post(args.server, payload, args.token)
-            log(f"uploaded {f.name} ({parser.name}): {n} items [{markets}] -> {res}")
+            res = None
+            for part in parts:
+                res = post(args.server, part, args.token)
+            log(f"uploaded {f.name} ({parser.name}): {n} items [{markets}]{piece_note} -> {res}")
             state[key] = {"sig": sig, "sha": digest}
             uploaded += 1
             if STATUS:

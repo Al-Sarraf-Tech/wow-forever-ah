@@ -4,6 +4,7 @@ Run:  .venv/bin/pytest -q tests/test_companion_parsers.py
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import shutil
@@ -232,7 +233,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))
-        _Handler.received.append((self.headers.get("Authorization"), json.loads(self.rfile.read(n))))
+        raw = self.rfile.read(n)
+        if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+        _Handler.received.append((self.headers.get("Authorization"), json.loads(raw)))
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()

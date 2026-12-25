@@ -121,6 +121,17 @@ def split_market(market: str) -> tuple[str, str]:
     return market, ""
 
 
+def house_cut_percent(market: str) -> int:
+    """Auction house cut. Neutral is 15%. Every faction house is 5%, on every ruleset."""
+    return 15 if "neutral" in str(market).lower() else 5
+
+
+def after_house_cut(copper: int, market: str) -> int:
+    """Copper the seller keeps. The cut is taken as a whole number of copper."""
+    copper = int(copper)
+    return copper - (copper * house_cut_percent(market)) // 100
+
+
 # ---------------------------------------------------------------- schema
 _TABLES = [
     """CREATE TABLE IF NOT EXISTS history (
@@ -383,6 +394,25 @@ class SQLStorage(AHStorage):
         markets = payload.get("markets")
         if not isinstance(markets, dict) or not markets:
             raise IngestError("'markets' must be a non-empty object")
+        SQLStorage._chunk_spec(payload)
+
+    @staticmethod
+    def _chunk_spec(payload: dict) -> Optional[tuple[int, int]]:
+        """Optional split of one scan. ``None`` means a single upload."""
+        chunk = payload.get("chunk")
+        if chunk is None:
+            return None
+        if not isinstance(chunk, dict):
+            raise IngestError("invalid chunk")
+        index, count = chunk.get("index"), chunk.get("count")
+        if type(index) is not int or type(count) is not int:
+            raise IngestError("invalid chunk")
+        if count < 1 or count > 5000 or index < 0 or index >= count:
+            raise IngestError("invalid chunk")
+        of = chunk.get("of")
+        if of is not None and (not isinstance(of, str) or not of or len(of) > 128):
+            raise IngestError("invalid chunk")
+        return index, count
 
     def _ingest_one(self, payload: dict, now: int, contributor_override: Optional[str]) -> tuple[dict, str]:
         b = self.b
@@ -418,6 +448,13 @@ class SQLStorage(AHStorage):
                         continue
                     key = name_index.get(str(nm).strip().lower()) or ("name:" + str(nm).strip().lower()[:110])
                     entries.append((key, it))
+            existing_latest = {
+                r["item_key"]: r
+                for r in b.all(
+                    "SELECT item_key, seen, mkt, prev_mkt FROM latest WHERE market=?",
+                    (market,),
+                )
+            }
             for key, it in entries:
                 seen = norm_ts(it.get("seen"))
                 hist_in = it.get("h") or it.get("history") or []
@@ -457,17 +494,23 @@ class SQLStorage(AHStorage):
                     b.execute(b.upsert("names", ["item_key", "name"], ["item_key"], ["name"]), (key, name[:120]))
                     name_index[name.lower()] = key
                 stats["items"] += 1
-                cur = b.one("SELECT seen, mkt, prev_mkt FROM latest WHERE market=? AND item_key=?", (market, key))
+                cur = existing_latest.get(key)
                 if cur is None or seen >= cur["seen"]:
                     prev_mkt = None
                     if cur is not None:
                         prev_mkt = cur["mkt"] if seen > cur["seen"] else None
                     if prev_mkt is None:
-                        p = b.one("SELECT mkt FROM history WHERE market=? AND item_key=? AND t < ? AND mkt IS NOT NULL "
-                                  "ORDER BY t DESC LIMIT 1", (market, key, seen))
-                        prev_mkt = p["mkt"] if p else (cur["mkt"] if cur is not None and cur["seen"] != seen else None)
-                        if cur is not None and prev_mkt is None:
-                            prev_mkt = cur["prev_mkt"]
+                        older = [r for r in hist if r[2] < seen and r[3] is not None]
+                        if older:
+                            prev_mkt = max(older, key=lambda r: r[2])[3]
+                        elif cur is None:
+                            prev_mkt = None
+                        else:
+                            p = b.one("SELECT mkt FROM history WHERE market=? AND item_key=? AND t < ? AND mkt IS NOT NULL "
+                                      "ORDER BY t DESC LIMIT 1", (market, key, seen))
+                            prev_mkt = p["mkt"] if p else (cur["mkt"] if cur["seen"] != seen else None)
+                            if prev_mkt is None:
+                                prev_mkt = cur["prev_mkt"]
                     b.execute(b.upsert("latest",
                                        ["market", "item_key", "name", "min", "mkt", "qty", "cnt", "seen", "source",
                                         "prev_mkt", "updated"],
@@ -475,6 +518,7 @@ class SQLStorage(AHStorage):
                                        ["name", "min", "mkt", "qty", "cnt", "seen", "source", "prev_mkt", "updated"]),
                               (market, key, name, mn, mkt, as_int(it.get("qty")), as_int(it.get("cnt")), seen,
                                source, prev_mkt, now))
+                    existing_latest[key] = {"item_key": key, "seen": seen, "mkt": mkt, "prev_mkt": prev_mkt}
                     stats["updated_latest"] += 1
             # contributor heartbeat (tracked even for duplicate snapshots)
             b.execute(
@@ -482,8 +526,13 @@ class SQLStorage(AHStorage):
                 "ON CONFLICT(contributor, market) DO UPDATE SET last_seen=excluded.last_seen, "
                 "source=excluded.source, uploads=contributors.uploads+1",
                 (contributor, market, source, now))
-        # leaderboard totals: one scan per submitted snapshot (per market it covered)
-        self._record_contributor(contributor, max(1, stats["markets"]), stats["items"], source, now)
+        # One logical scan may arrive as several chunks. Every chunk adds its items.
+        # Only the last chunk counts as a scan, so a split upload is still one scan.
+        spec = self._chunk_spec(payload)
+        scans = max(1, stats["markets"])
+        if spec is not None and spec[1] > 1 and spec[0] != spec[1] - 1:
+            scans = 0
+        self._record_contributor(contributor, scans, stats["items"], source, now)
         if isinstance(snap_hash, str) and snap_hash:
             b.execute(b.insert_ignore("snapshots", ["snapshot_hash", "source", "received"], "snapshot_hash"),
                       (snap_hash[:128], source, now))
@@ -669,17 +718,18 @@ class SQLStorage(AHStorage):
                     nr = by_market.get(neutral, {}).get(key)
                     if not nr or not fr["mkt"] or not nr["mkt"]:
                         continue
-                    diff = fr["mkt"] - nr["mkt"]
-                    if diff == 0:
+                    faction_net = after_house_cut(fr["mkt"], full)
+                    neutral_net = after_house_cut(nr["mkt"], neutral)
+                    if faction_net == neutral_net:
                         continue
-                    cheaper, dearer = (full, neutral) if diff < 0 else (neutral, full)
-                    low, high = min(fr["mkt"], nr["mkt"]), max(fr["mkt"], nr["mkt"])
+                    cheaper, dearer = (full, neutral) if faction_net < neutral_net else (neutral, full)
+                    low, high = min(faction_net, neutral_net), max(faction_net, neutral_net)
                     spreads.append({
                         "group": base_name, "item_id": public_id(key), "item_key": key,
                         "name": display_name(key, fr["name"] or nr["name"], names.get(key)),
-                        "faction_market": full, "faction_mkt": fr["mkt"],
-                        "neutral_market": neutral, "neutral_mkt": nr["mkt"],
-                        "spread_copper": abs(diff), "spread_pct": round((high - low) / low * 100.0, 2),
+                        "faction_market": full, "faction_mkt": fr["mkt"], "faction_net": faction_net,
+                        "neutral_market": neutral, "neutral_mkt": nr["mkt"], "neutral_net": neutral_net,
+                        "spread_copper": high - low, "spread_pct": round((high - low) / low * 100.0, 2),
                         "buy_on": cheaper, "sell_on": dearer,
                     })
         spreads.sort(key=lambda x: -x["spread_pct"])

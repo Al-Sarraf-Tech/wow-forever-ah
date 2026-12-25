@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::parsers::Source;
 
 pub const CONFIG_NAME: &str = "companion.json";
-pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8765";
+pub const DEFAULT_SERVER: &str = "https://auction.appnest.cc";
 pub const DEFAULT_INTERVAL: f64 = 5.0;
 
 /// A string or a list of strings.

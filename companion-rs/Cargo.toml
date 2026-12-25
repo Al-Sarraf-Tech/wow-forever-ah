@@ -1,6 +1,6 @@
 [package]
 name = "forever-ah-companion"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
 license = "MIT"
 description = "Single-binary desktop companion that uploads WoW Forever auction prices from SavedVariables to the Forever AH server"
@@ -19,6 +19,8 @@ clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+# Pure Rust gzip so a large scan fits through the public proxy. No system zlib.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # rustls TLS: pure Rust, no OpenSSL system libraries needed for cross-compilation.
 ureq = { version = "2", default-features = false, features = ["tls"] }
 

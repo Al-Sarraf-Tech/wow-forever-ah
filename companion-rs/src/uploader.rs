@@ -2,6 +2,7 @@
 //! `{server}/api/v1/ingest` with the `X-API-Key` header.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,6 +16,17 @@ pub const USER_AGENT: &str = concat!("forever-ah-companion-rs/", env!("CARGO_PKG
 pub const MAX_BACKOFF_SEC: f64 = 300.0;
 /// Files above this size are skipped (SavedVariables are normally a few MB).
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// One JSON body stays under this so the public proxy accepts it. Larger scans are split.
+pub const UPLOAD_CHUNK_BYTES: usize = 1024 * 1024;
+
+/// One piece of a scan that was too big for a single POST.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChunkMeta {
+    pub index: usize,
+    pub count: usize,
+    #[serde(rename = "of")]
+    pub of: String,
+}
 
 /// Body sent to `/api/v1/ingest` (same shape as the Python companion).
 #[derive(Debug, Clone, Serialize)]
@@ -24,6 +36,9 @@ pub struct IngestPayload {
     pub built: Option<i64>,
     pub snapshot_hash: String,
     pub markets: std::collections::BTreeMap<String, parsers::Market>,
+    /// Set only when this scan was split. Omitted for a single upload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk: Option<ChunkMeta>,
 }
 
 impl IngestPayload {
@@ -34,12 +49,116 @@ impl IngestPayload {
             built: snap.built,
             snapshot_hash,
             markets: snap.markets,
+            chunk: None,
         }
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("payload serializes")
     }
+
+    /// Split a snapshot that is too big for one POST. A small snapshot is returned as-is.
+    pub fn split(&self, max_bytes: usize) -> Vec<IngestPayload> {
+        if self.to_json().len() <= max_bytes {
+            return vec![self.clone()];
+        }
+        let mut rows: Vec<(String, bool, String, parsers::ItemEntry)> = Vec::new();
+        for (market, body) in &self.markets {
+            for (key, entry) in &body.items {
+                rows.push((
+                    market.clone(),
+                    false,
+                    key.clone(),
+                    trim_history(entry, max_bytes),
+                ));
+            }
+            if let Some(names) = &body.names {
+                for (key, entry) in names {
+                    rows.push((
+                        market.clone(),
+                        true,
+                        key.clone(),
+                        trim_history(entry, max_bytes),
+                    ));
+                }
+            }
+        }
+        if rows.is_empty() {
+            return vec![self.clone()];
+        }
+        let mut buckets: Vec<Vec<(String, bool, String, parsers::ItemEntry)>> = Vec::new();
+        let mut cur: Vec<(String, bool, String, parsers::ItemEntry)> = Vec::new();
+        let mut cur_size = 0usize;
+        for row in rows {
+            let size = serde_json::to_string(&row.3).map(|s| s.len()).unwrap_or(0)
+                + row.0.len()
+                + row.2.len()
+                + 48;
+            if !cur.is_empty() && cur_size + size > max_bytes {
+                buckets.push(std::mem::take(&mut cur));
+                cur_size = 0;
+            }
+            cur_size += size;
+            cur.push(row);
+        }
+        if !cur.is_empty() {
+            buckets.push(cur);
+        }
+        let count = buckets.len();
+        let of = self.snapshot_hash.clone();
+        buckets
+            .into_iter()
+            .enumerate()
+            .map(|(index, bucket)| {
+                let mut markets = std::collections::BTreeMap::new();
+                for (market, named, key, entry) in bucket {
+                    let slot = markets
+                        .entry(market)
+                        .or_insert_with(parsers::Market::default);
+                    if named {
+                        slot.names
+                            .get_or_insert_with(Default::default)
+                            .insert(key, entry);
+                    } else {
+                        slot.items.insert(key, entry);
+                    }
+                }
+                let snapshot_hash = if count == 1 {
+                    of.clone()
+                } else {
+                    sha256_hex(format!("{of}:{index}:{count}").as_bytes())
+                };
+                IngestPayload {
+                    source: self.source.clone(),
+                    contributor: self.contributor.clone(),
+                    built: self.built,
+                    snapshot_hash,
+                    markets,
+                    chunk: if count > 1 {
+                        Some(ChunkMeta {
+                            index,
+                            count,
+                            of: of.chars().take(128).collect(),
+                        })
+                    } else {
+                        None
+                    },
+                }
+            })
+            .collect()
+    }
+}
+
+fn trim_history(entry: &parsers::ItemEntry, budget: usize) -> parsers::ItemEntry {
+    let mut entry = entry.clone();
+    while entry.h.len() > 1 {
+        let size = serde_json::to_string(&entry).map(|s| s.len()).unwrap_or(0);
+        if size <= budget / 2 {
+            break;
+        }
+        entry.h.remove(0);
+    }
+    entry
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -251,21 +370,35 @@ impl std::fmt::Display for UploadError {
     }
 }
 
-pub fn post_ingest(
-    server: &str,
-    body: &str,
+fn gzip_bytes(body: &str) -> Vec<u8> {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+    enc.write_all(body.as_bytes()).expect("gzip write");
+    enc.finish().unwrap_or_else(|_| body.as_bytes().to_vec())
+}
+
+fn send_ingest(
+    url: &str,
+    bytes: &[u8],
+    encoding: Option<&str>,
     api_key: Option<&str>,
     timeout: Duration,
 ) -> Result<String, UploadError> {
-    let url = format!("{}/api/v1/ingest", server.trim_end_matches('/'));
-    let mut req = ureq::post(&url)
+    let mut req = ureq::post(url)
         .timeout(timeout)
         .set("Content-Type", "application/json")
         .set("User-Agent", USER_AGENT);
+    if let Some(enc) = encoding {
+        req = req.set("Content-Encoding", enc);
+    }
     if let Some(k) = api_key {
+        // Cloudflare forwards Authorization and drops X-API-Key on a large body,
+        // which the edge reports as HTTP 502. Send both.
+        req = req.set("Authorization", &format!("Bearer {k}"));
         req = req.set("X-API-Key", k);
     }
-    match req.send_string(body) {
+    match req.send_bytes(bytes) {
         Ok(resp) => Ok(resp.into_string().unwrap_or_default()),
         Err(ureq::Error::Status(code, resp)) => {
             let text: String = resp
@@ -282,6 +415,25 @@ pub fn post_ingest(
             }
         }
         Err(e) => Err(UploadError::Transient(e.to_string())),
+    }
+}
+
+pub fn post_ingest(
+    server: &str,
+    body: &str,
+    api_key: Option<&str>,
+    timeout: Duration,
+) -> Result<String, UploadError> {
+    let url = format!("{}/api/v1/ingest", server.trim_end_matches('/'));
+    let gz = gzip_bytes(body);
+    match send_ingest(&url, &gz, Some("gzip"), api_key, timeout) {
+        // An older server that does not gunzip answers 400 or 415. Send plain JSON once.
+        Err(UploadError::Permanent(m))
+            if m.starts_with("HTTP 400") || m.starts_with("HTTP 415") =>
+        {
+            send_ingest(&url, body.as_bytes(), None, api_key, timeout)
+        }
+        other => other,
     }
 }
 
@@ -430,19 +582,25 @@ impl Uploader {
                 continue;
             }
             let payload = IngestPayload::new(snap, &self.contributor, sha256_hex(&data));
-            let body = payload.to_json();
+            let parts = payload.split(UPLOAD_CHUNK_BYTES);
+            let piece_note = if parts.len() > 1 {
+                format!(" in {} parts", parts.len())
+            } else {
+                String::new()
+            };
             if self.dry_run {
                 log(&format!(
-                    "[dry-run] {} ({}): {} items across [{}] -> not uploaded",
+                    "[dry-run] {} ({}): {} items across [{}]{} -> not uploaded",
                     fname,
                     source.name(),
                     n,
-                    markets.join(", ")
+                    markets.join(", "),
+                    piece_note
                 ));
                 if self.verbose {
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&payload).unwrap_or_default()
+                        serde_json::to_string_pretty(&parts[0]).unwrap_or_default()
                     );
                 }
                 self.hashes.insert(key, payload_hash);
@@ -451,21 +609,33 @@ impl Uploader {
                 continue;
             }
             let attempts = if self.once { 3 } else { 2 };
-            match post_with_retry(
-                &self.settings.server,
-                &body,
-                self.settings.api_key.as_deref(),
-                attempts,
-                Duration::from_secs(2),
-            ) {
-                Ok(res) => {
+            let mut failed: Option<UploadError> = None;
+            let mut last_ok = String::new();
+            for part in &parts {
+                match post_with_retry(
+                    &self.settings.server,
+                    &part.to_json(),
+                    self.settings.api_key.as_deref(),
+                    attempts,
+                    Duration::from_secs(2),
+                ) {
+                    Ok(res) => last_ok = res,
+                    Err(e) => {
+                        failed = Some(e);
+                        break;
+                    }
+                }
+            }
+            match failed {
+                None => {
                     log(&format!(
-                        "uploaded {} ({}): {} items [{}] -> {}",
+                        "uploaded {} ({}): {} items [{}]{} -> {}",
                         fname,
                         source.name(),
                         n,
                         markets.join(", "),
-                        res.chars().take(300).collect::<String>()
+                        piece_note,
+                        last_ok.chars().take(300).collect::<String>()
                     ));
                     self.hashes.insert(key.clone(), payload_hash);
                     self.rejected.remove(&key);
@@ -473,12 +643,12 @@ impl Uploader {
                     stats.items += n;
                     save_state(&self.hashes);
                 }
-                Err(UploadError::Transient(e)) => {
+                Some(UploadError::Transient(e)) => {
                     log(&format!("upload failed {}: {}", fname, e));
                     stats.errors += 1;
                     net_error = true;
                 }
-                Err(UploadError::Permanent(e)) => {
+                Some(UploadError::Permanent(e)) => {
                     log(&format!("upload rejected {}: {}", fname, e));
                     stats.errors += 1;
                     self.rejected.insert(key, payload_hash);
@@ -548,6 +718,44 @@ mod tests {
     fn civil_dates() {
         assert_eq!(civil_from_days(0), (1970, 1, 1));
         assert_eq!(civil_from_days(20810), (2026, 12, 23));
+    }
+
+    #[test]
+    fn large_snapshot_splits_under_the_proxy_limit() {
+        let mut items = std::collections::BTreeMap::new();
+        for i in 0..5000 {
+            let mut entry = parsers::ItemEntry::blank();
+            entry.mkt = Some(1000 + i);
+            entry.h =
+                vec![
+                    parsers::HistRow(1_700_000_000 + i, Some(1), Some(1), Some(1), Some(1));
+                    40
+                ];
+            items.insert(i.to_string(), entry);
+        }
+        let mut markets = std::collections::BTreeMap::new();
+        markets.insert(
+            "US PvP - Alliance".into(),
+            parsers::Market { items, names: None },
+        );
+        let payload = IngestPayload {
+            source: "auctionator".into(),
+            contributor: "suite".into(),
+            built: Some(1),
+            snapshot_hash: "abc".into(),
+            markets,
+            chunk: None,
+        };
+        assert!(payload.to_json().len() > UPLOAD_CHUNK_BYTES);
+        let parts = payload.split(UPLOAD_CHUNK_BYTES);
+        assert!(parts.len() > 1);
+        for (i, part) in parts.iter().enumerate() {
+            assert!(part.to_json().len() <= UPLOAD_CHUNK_BYTES + 4096);
+            let meta = part.chunk.as_ref().unwrap();
+            assert_eq!(meta.index, i);
+            assert_eq!(meta.count, parts.len());
+            assert_eq!(meta.of, "abc");
+        }
     }
 
     #[test]
