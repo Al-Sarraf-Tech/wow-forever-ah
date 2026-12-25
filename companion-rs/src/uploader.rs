@@ -727,10 +727,7 @@ mod tests {
             let mut entry = parsers::ItemEntry::blank();
             entry.mkt = Some(1000 + i);
             entry.h =
-                vec![
-                    parsers::HistRow(1_700_000_000 + i, Some(1), Some(1), Some(1), Some(1));
-                    40
-                ];
+                vec![parsers::HistRow(1_700_000_000 + i, Some(1), Some(1), Some(1), Some(1)); 40];
             items.insert(i.to_string(), entry);
         }
         let mut markets = std::collections::BTreeMap::new();

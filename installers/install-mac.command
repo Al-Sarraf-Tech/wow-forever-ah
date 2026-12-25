@@ -21,8 +21,8 @@ ADDON_SRC="$ROOT/addon/ForeverAHScanner"
 CONFIG="$ROOT/companion.json"
 DEFAULT_SERVER="https://auction.appnest.cc"
 
-WOW_ARG=""; NAME_ARG=""; SERVER_ARG=""; TOKEN_ARG=""; HAVE_TOKEN=0
-SKIP_ADDON=0; NO_LAUNCH=0; ASSUME_YES=0
+WOW_ARG=""; NAME_ARG=""; SERVER_ARG=""; TOKEN_ARG=""
+SKIP_ADDON=0; NO_LAUNCH=0
 MENU=0
 ACTION=install
 [ $# -eq 0 ] && MENU=1
@@ -32,10 +32,10 @@ while [ $# -gt 0 ]; do
     --wow) WOW_ARG="${2:-}"; shift 2 ;;
     --name) NAME_ARG="${2:-}"; shift 2 ;;
     --server) SERVER_ARG="${2:-}"; shift 2 ;;
-    --token) TOKEN_ARG="${2:-}"; HAVE_TOKEN=1; shift 2 ;;
+    --token) TOKEN_ARG="${2:-}"; shift 2 ;;
     --skip-addon) SKIP_ADDON=1; shift ;;
     --no-launch) NO_LAUNCH=1; shift ;;
-    -y|--yes) ASSUME_YES=1; shift ;;
+    -y|--yes) shift ;;
     -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)"; exit 2 ;;
   esac
