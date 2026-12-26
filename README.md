@@ -142,8 +142,10 @@ All three installers accept the same options: `--wow PATH`, `--name NAME`, `--se
 | `/fah preset` | Add the WoW Forever Phase 1 raid watchlist. |
 | `/fah status` | Show market, cooldown and data status. |
 | `/fah clear` | Delete saved price data. |
-| `/fah auto on\|off` | Scan the watchlist automatically when the AH opens. |
-| `/fah neutral on\|off` | Mark the current AH as the Neutral AH. |
+| `/fah auto on\|off` | Full scan automatically when the AH opens (default on). |
+| `/fah auto watch on\|off` | Watchlist scan automatically when the AH opens. |
+| `/fah neutral [on\|off\|auto]` | Override Neutral AH mode, or return to auto-detect (default). Booty Bay, Gadgetzan and Everlook are detected from the 25% deposit rate. |
+| `/fah tooltip [on\|off]` | Show scanned prices on item tooltips (default on). |
 | `/fah ruleset <name>` | Override the ruleset in the market key (for example `PvP`). |
 | `/fah sync on\|off` | Share prices with guildmates over the guild addon channel. |
 
