@@ -1,5 +1,5 @@
 # Build context is the repo root (see docker-compose.yml: build.context = .)
-FROM python:3.12-slim
+FROM python:3.15-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DB_PATH=/data/ah.sqlite3 PORT=8765 \
     PACKAGES_DIR=/app/packages PYTHONPATH=/app
