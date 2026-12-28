@@ -131,7 +131,7 @@ jobs:
         run: mkdir -p packages
 
       - name: Build production image (server/Dockerfile)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: server/Dockerfile
@@ -156,7 +156,7 @@ jobs:
           exit 1
 
       - name: Build CI image (Dockerfile.ci)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: Dockerfile.ci
