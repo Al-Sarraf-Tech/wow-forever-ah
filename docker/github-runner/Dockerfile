@@ -7,7 +7,7 @@
 # Runs as the non-root "runner" user.
 #
 #   docker compose -f docker-compose.runner.yml up -d --build
-FROM python:3.12-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 ARG NODE_MAJOR=22
 ARG RUNNER_VERSION=2.339.1
