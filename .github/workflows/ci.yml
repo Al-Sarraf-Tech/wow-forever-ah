@@ -27,7 +27,7 @@ jobs:
     runs-on: [self-hosted, linux, wow-forever-ah]
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Tool versions
         run: |
@@ -73,7 +73,7 @@ jobs:
       run:
         working-directory: companion-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check for companion-rs
         id: rust
@@ -110,7 +110,7 @@ jobs:
     env:
       DOCKER_BUILD_SUMMARY: "false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check Docker is available
         run: |
